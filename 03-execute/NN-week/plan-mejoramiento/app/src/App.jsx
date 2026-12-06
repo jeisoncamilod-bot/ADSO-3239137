@@ -1,34 +1,66 @@
-﻿
-import { useCallback, useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 
 import Login from "./components/Login";
 import PlanCatalog from "./components/plans/PlanCatalog";
+import Engineers from "./components/engineers/Engineers";
+import Loans from "./components/loans/Loans";
+import Reports from "./components/reports/Reports";
+
 import StatCard from "./components/ui/StatCard";
 import LoadingState from "./components/ui/LoadingState";
 import ErrorMessage from "./components/ui/ErrorMessage";
 
 import {
+  apiRequest,
+  fetchCollection,
   getToken,
   getCurrentUser,
   logout,
   clearToken,
 } from "./services/auth";
 
-import "./index.css";
 
 // =====================================================
-// CONFIGURACIÓN GENERAL
+// APPLICATION CONFIGURATION
 // =====================================================
-
-const API_URL = "/api/v1";
 
 const MENU_ITEMS = [
-  { id: "dashboard", name: "Panel principal", icon: "▦" },
-  { id: "catalog", name: "Catálogo de planos", icon: "▤" },
-  { id: "categories", name: "Categorías", icon: "▣" },
-  { id: "engineers", name: "Ingenieros", icon: "♙" },
-  { id: "loans", name: "Préstamos y devoluciones", icon: "⇄" },
-  { id: "reports", name: "Reportes", icon: "▥" },
+  {
+    id: "dashboard",
+    name: "Panel principal",
+    icon: "▦",
+    private: false,
+  },
+  {
+    id: "catalog",
+    name: "Catálogo de planos",
+    icon: "▤",
+    private: false,
+  },
+  {
+    id: "categories",
+    name: "Categorías",
+    icon: "▣",
+    private: false,
+  },
+  {
+    id: "engineers",
+    name: "Ingenieros",
+    icon: "♙",
+    private: true,
+  },
+  {
+    id: "loans",
+    name: "Préstamos y devoluciones",
+    icon: "⇄",
+    private: true,
+  },
+  {
+    id: "reports",
+    name: "Reportes",
+    icon: "▥",
+    private: false,
+  },
 ];
 
 const EMPTY_PLAN = {
@@ -39,275 +71,231 @@ const EMPTY_PLAN = {
   total_units: 1,
 };
 
+const EMPTY_DATA = {
+  plans: [],
+  categories: [],
+  engineers: [],
+  loans: [],
+  report: [],
+};
+
+const ROLE_NAMES = {
+  admin: "Administrador",
+  operator: "Planotecario",
+};
+
+
 // =====================================================
-// FUNCIONES AUXILIARES
+// BUSINESS HELPERS
 // =====================================================
 
-async function readJson(response) {
-  const contentType = response.headers.get("content-type") || "";
-  const text = await response.text();
-
-  if (!text.trim()) {
-    throw new Error("El servidor devolvió una respuesta vacía.");
-  }
-
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(
-      contentType.includes("text/html")
-        ? "El servidor devolvió HTML en lugar de datos JSON."
-        : "El servidor devolvió una respuesta no válida."
-    );
-  }
+function isReturned(loan) {
+  return Boolean(
+    loan.loan_return ||
+    loan.loanReturn ||
+    loan.returned_at
+  );
 }
 
-function getApiError(result, fallback) {
-  const validationErrors = result?.errors
-    ? Object.values(result.errors).flat().join(" ")
-    : "";
+function isOverdue(loan) {
+  if (isReturned(loan) || !loan.due_at) {
+    return false;
+  }
 
-  return validationErrors || result?.message || fallback;
+  return new Date(loan.due_at).getTime() < Date.now();
 }
 
+function formatDate(value) {
+  if (!value) {
+    return "—";
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+
+  return new Intl.DateTimeFormat("es-CO", {
+    dateStyle: "medium",
+    timeZone: "America/Bogota",
+  }).format(date);
+}
+
+function getLoanStatus(loan) {
+  if (isReturned(loan)) {
+    return "Devuelto";
+  }
+
+  if (isOverdue(loan)) {
+    return "Vencido";
+  }
+
+  return "Activo";
+}
+
+
 // =====================================================
-// COMPONENTE PRINCIPAL
+// DATA SERVICE
 // =====================================================
 
-export default function App() {
-  // Autenticación
-  const [user, setUser] = useState(null);
-  const [showLogin, setShowLogin] = useState(false);
+async function loadApplicationData(authenticated, signal) {
+  const options = { signal };
 
-  // Navegación
-  const [page, setPage] = useState("dashboard");
+  const [
+    plans,
+    categoriesResult,
+    reportResult,
+    engineers,
+    loans,
+  ] = await Promise.all([
+    fetchCollection("/plans", options),
 
-  // Datos del sistema
-  const [plans, setPlans] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+    apiRequest("/categories", options),
 
-  // Formulario de planos
-  const [showPlanForm, setShowPlanForm] = useState(false);
-  const [newPlan, setNewPlan] = useState({ ...EMPTY_PLAN });
-  const [savingPlan, setSavingPlan] = useState(false);
-  const [planError, setPlanError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
+    apiRequest(
+      "/reports/most-requested-plans?limit=10",
+      options
+    ),
 
-  // ===================================================
-  // CARGAR DATOS
-  // ===================================================
+    authenticated
+      ? fetchCollection("/engineers", options)
+      : Promise.resolve([]),
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError("");
+    authenticated
+      ? fetchCollection("/loans", options)
+      : Promise.resolve([]),
+  ]);
 
-    try {
-      const [plansResponse, categoriesResponse] = await Promise.all([
-        fetch(`${API_URL}/plans`, {
-          headers: { Accept: "application/json" },
-        }),
-        fetch(`${API_URL}/categories`, {
-          headers: { Accept: "application/json" },
-        }),
-      ]);
+  return {
+    plans,
 
-      const [plansResult, categoriesResult] = await Promise.all([
-        readJson(plansResponse),
-        readJson(categoriesResponse),
-      ]);
+    categories: Array.isArray(categoriesResult?.data)
+      ? categoriesResult.data
+      : [],
 
-      if (!plansResponse.ok || !categoriesResponse.ok) {
-        throw new Error(
-          "No fue posible cargar la información desde Laravel."
-        );
-      }
+    engineers,
 
-      setPlans(
-        Array.isArray(plansResult.data) ? plansResult.data : []
-      );
+    loans,
 
-      setCategories(
-        Array.isArray(categoriesResult.data)
-          ? categoriesResult.data
-          : []
-      );
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    report: Array.isArray(reportResult?.data)
+      ? reportResult.data
+      : [],
+  };
+}
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
 
-  // ===================================================
-  // RESTAURAR SESIÓN
-  // ===================================================
+// =====================================================
+// RECENT LOANS COMPONENT
+// =====================================================
 
-  useEffect(() => {
-    if (!getToken()) {
-      return;
-    }
+function RecentLoans({ loans, onNavigate }) {
+  const recentLoans = [...loans]
+    .sort((first, second) => second.id - first.id)
+    .slice(0, 5);
 
-    getCurrentUser()
-      .then((authenticatedUser) => {
-        setUser(authenticatedUser);
-      })
-      .catch(() => {
-        clearToken();
-        setUser(null);
-      });
-  }, []);
+  return (
+    <section className="pa-panel">
+      <div className="pa-catalog__heading">
+        <div>
+          <h2>Préstamos recientes</h2>
 
-  // ===================================================
-  // CERRAR SESIÓN
-  // ===================================================
+          <p>
+            Últimos movimientos registrados en el sistema.
+          </p>
+        </div>
 
-  async function handleLogout() {
-    try {
-      await logout();
-    } catch (err) {
-      console.error("Error al cerrar sesión:", err);
-    } finally {
-      clearToken();
-      setUser(null);
-      setShowLogin(false);
-      setShowPlanForm(false);
-    }
-  }
+        <button
+          type="button"
+          className="pa-secondary-button"
+          onClick={onNavigate}
+        >
+          Ver todos
+        </button>
+      </div>
 
-  // ===================================================
-  // MANEJAR FORMULARIO
-  // ===================================================
+      <div className="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Préstamo</th>
+              <th>Plano</th>
+              <th>Ingeniero</th>
+              <th>Vencimiento</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
 
-  function handlePlanChange(event) {
-    const { name, value } = event.target;
+          <tbody>
+            {recentLoans.map((loan) => (
+              <tr key={loan.id}>
+                <td>#{loan.id}</td>
 
-    setNewPlan((current) => ({
-      ...current,
-      [name]: value,
-    }));
-  }
+                <td>
+                  <strong>
+                    {loan.plan_code_snapshot ||
+                      loan.plan?.code ||
+                      "—"}
+                  </strong>
+                </td>
 
-  function openPlanForm() {
-    setPlanError("");
-    setSuccessMessage("");
+                <td>
+                  {loan.engineer?.full_name || "—"}
+                </td>
 
-    if (!user || !getToken()) {
-      setShowLogin(true);
-      return;
-    }
+                <td>
+                  {formatDate(loan.due_at)}
+                </td>
 
-    setShowPlanForm(true);
-  }
+                <td>
+                  <span
+                    className={
+                      isOverdue(loan)
+                        ? "pa-catalog__status is-unavailable"
+                        : "pa-catalog__status is-available"
+                    }
+                  >
+                    {getLoanStatus(loan)}
+                  </span>
+                </td>
+              </tr>
+            ))}
 
-  function closePlanForm() {
-    setShowPlanForm(false);
-    setPlanError("");
-    setNewPlan({ ...EMPTY_PLAN });
-  }
+            {recentLoans.length === 0 && (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="pa-catalog__empty"
+                >
+                  No hay préstamos registrados.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
 
-  // ===================================================
-  // REGISTRAR NUEVO PLANO
-  // ===================================================
 
-  async function handleCreatePlan(event) {
-    event.preventDefault();
+// =====================================================
+// DASHBOARD COMPONENT
+// =====================================================
 
-    if (savingPlan) {
-      return;
-    }
-
-    setSavingPlan(true);
-    setPlanError("");
-    setSuccessMessage("");
-
-    try {
-      const token = getToken();
-
-      if (!token) {
-        throw new Error(
-          "Debes iniciar sesión para registrar un plano."
-        );
-      }
-
-      const payload = {
-        code: newPlan.code.trim(),
-        title: newPlan.title.trim(),
-        description: newPlan.description.trim(),
-        category_id: Number(newPlan.category_id),
-        total_units: Number(newPlan.total_units),
-      };
-
-      if (!payload.code || !payload.title) {
-        throw new Error(
-          "El código y el nombre del plano son obligatorios."
-        );
-      }
-
-      if (
-        !Number.isInteger(payload.category_id) ||
-        payload.category_id <= 0
-      ) {
-        throw new Error("Selecciona una categoría válida.");
-      }
-
-      if (
-        !Number.isInteger(payload.total_units) ||
-        payload.total_units < 0
-      ) {
-        throw new Error(
-          "La cantidad de unidades debe ser un número entero mayor o igual a cero."
-        );
-      }
-
-      const response = await fetch(`${API_URL}/plans`, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const result = await readJson(response);
-
-      if (!response.ok) {
-        throw new Error(
-          getApiError(result, "No fue posible registrar el plano.")
-        );
-      }
-
-      if (!result.data) {
-        throw new Error(
-          "El servidor no confirmó los datos del plano creado."
-        );
-      }
-
-      // Mostrar inmediatamente el plano registrado.
-      setPlans((current) => [result.data, ...current]);
-
-      setNewPlan({ ...EMPTY_PLAN });
-      setShowPlanForm(false);
-      setSuccessMessage(
-        `El plano ${result.data.code || payload.code} se registró correctamente.`
-      );
-
-    } catch (err) {
-      setPlanError(err.message);
-    } finally {
-      setSavingPlan(false);
-    }
-  }
-
-  // ===================================================
-  // ESTADÍSTICAS
-  // ===================================================
+function Dashboard({
+  user,
+  data,
+  canOperate,
+  canManagePlans,
+  onNavigate,
+}) {
+  const {
+    plans,
+    categories,
+    engineers,
+    loans,
+  } = data;
 
   const availableUnits = plans.reduce(
     (total, plan) =>
@@ -326,12 +314,710 @@ export default function App() {
     0
   );
 
-  const currentPage = MENU_ITEMS.find(
-    (item) => item.id === page
+  const activeLoans = loans.filter(
+    (loan) => !isReturned(loan)
   );
 
+  const overdueLoans = loans.filter(isOverdue);
+
+  const returnedLoans = loans.filter(isReturned);
+
+  const activeEngineers = engineers.filter(
+    (engineer) => engineer.is_active
+  );
+
+  const isOperator = user?.role === "operator";
+
+  return (
+    <>
+      <section className="pa-welcome">
+        <div>
+          <span>
+            {isOperator
+              ? "GESTIÓN OPERATIVA"
+              : "BIENVENIDO A PLANS ARCHIVE"}
+          </span>
+
+          <h2>
+            {isOperator
+              ? "Panel del planotecario"
+              : canManagePlans
+                ? "Panel de administración"
+                : "Control de planos en un solo lugar"}
+          </h2>
+
+          <p>
+            {isOperator
+              ? "Administra los préstamos, las devoluciones y los registros de ingenieros."
+              : "Consulta y administra el inventario documental de ingeniería desde una plataforma centralizada."}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            onNavigate(
+              canOperate ? "loans" : "catalog"
+            )
+          }
+        >
+          {canOperate
+            ? "Gestionar préstamos →"
+            : "Explorar planos →"}
+        </button>
+      </section>
+
+      <section className="pa-stats-grid">
+        <StatCard
+          title="Planos registrados"
+          value={plans.length}
+          description="Planos activos en el inventario"
+          icon="▤"
+        />
+
+        <StatCard
+          title="Unidades disponibles"
+          value={availableUnits}
+          description="Unidades disponibles para préstamo"
+          icon="✓"
+        />
+
+        <StatCard
+          title="Categorías"
+          value={categories.length}
+          description="Clasificaciones documentales"
+          icon="▣"
+        />
+
+        <StatCard
+          title="Unidades no disponibles"
+          value={unavailableUnits}
+          description="Unidades no disponibles de planos activos"
+          icon="⇄"
+        />
+
+        {user && (
+          <>
+            <StatCard
+              title="Ingenieros activos"
+              value={activeEngineers.length}
+              description="Ingenieros habilitados"
+              icon="♙"
+            />
+
+            <StatCard
+              title="Préstamos activos"
+              value={activeLoans.length}
+              description="Pendientes de devolución"
+              icon="⇄"
+            />
+
+            <StatCard
+              title="Préstamos vencidos"
+              value={overdueLoans.length}
+              description="Requieren seguimiento"
+              icon="!"
+            />
+
+            <StatCard
+              title="Devoluciones"
+              value={returnedLoans.length}
+              description="Total de préstamos devueltos"
+              icon="✓"
+            />
+          </>
+        )}
+      </section>
+
+      {canOperate && (
+        <section className="pa-panel">
+          <h2>Acciones rápidas</h2>
+
+          <p>
+            Accede directamente a las operaciones
+            principales del sistema.
+          </p>
+
+          <div
+            className="pa-category-grid"
+          >
+            <button
+              type="button"
+              className="pa-secondary-button"
+              onClick={() => onNavigate("loans")}
+            >
+              Registrar préstamo
+            </button>
+
+            <button
+              type="button"
+              className="pa-secondary-button"
+              onClick={() => onNavigate("loans")}
+            >
+              Gestionar devolución
+            </button>
+
+            <button
+              type="button"
+              className="pa-secondary-button"
+              onClick={() => onNavigate("engineers")}
+            >
+              Gestionar ingenieros
+            </button>
+
+            <button
+              type="button"
+              className="pa-secondary-button"
+              onClick={() => onNavigate("reports")}
+            >
+              Consultar reportes
+            </button>
+
+            {canManagePlans && (
+              <button
+                type="button"
+                className="pa-secondary-button"
+                onClick={() => onNavigate("catalog")}
+              >
+                Administrar inventario
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {user && (
+        <RecentLoans
+          loans={loans}
+          onNavigate={() => onNavigate("loans")}
+        />
+      )}
+
+      <PlanCatalog
+        plans={plans}
+        categories={categories}
+      />
+    </>
+  );
+}
+
+
+// =====================================================
+// PLAN REGISTRATION FORM
+// =====================================================
+
+function PlanForm({
+  categories,
+  onCancel,
+  onCreated,
+}) {
+  const [form, setForm] = useState({
+    ...EMPTY_PLAN,
+  });
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  function handleChange(event) {
+    const { name, value } = event.target;
+
+    setForm((current) => ({
+      ...current,
+      [name]: value,
+    }));
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+
+    if (saving) {
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+
+    try {
+      const payload = {
+        code: form.code.trim(),
+        title: form.title.trim(),
+        description: form.description.trim(),
+        category_id: Number(form.category_id),
+        total_units: Number(form.total_units),
+      };
+
+      if (!payload.code || !payload.title) {
+        throw new Error(
+          "El código y el nombre son obligatorios."
+        );
+      }
+
+      if (
+        !Number.isInteger(payload.category_id) ||
+        payload.category_id <= 0
+      ) {
+        throw new Error(
+          "Selecciona una categoría válida."
+        );
+      }
+
+      if (
+        form.total_units === "" ||
+        !Number.isInteger(payload.total_units) ||
+        payload.total_units < 0
+      ) {
+        throw new Error(
+          "Ingresa una cantidad de unidades válida."
+        );
+      }
+
+      const result = await apiRequest("/plans", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+
+      if (!result?.data?.id) {
+        throw new Error(
+          "El servidor no confirmó el registro del plano."
+        );
+      }
+
+      onCreated(result.data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="pa-panel pa-create-panel">
+      <div className="pa-form-heading">
+        <h2>Registrar nuevo plano</h2>
+
+        <p>
+          Completa la información del nuevo documento.
+        </p>
+      </div>
+
+      <form
+        className="pa-create-form"
+        onSubmit={handleSubmit}
+      >
+        <label>
+          Código del plano
+
+          <input
+            name="code"
+            type="text"
+            required
+            maxLength={60}
+            placeholder="Ej. ARQ-001"
+            value={form.code}
+            onChange={handleChange}
+            disabled={saving}
+          />
+        </label>
+
+        <label>
+          Nombre del plano
+
+          <input
+            name="title"
+            type="text"
+            required
+            maxLength={200}
+            placeholder="Nombre del documento"
+            value={form.title}
+            onChange={handleChange}
+            disabled={saving}
+          />
+        </label>
+
+        <label>
+          Categoría
+
+          <select
+            name="category_id"
+            required
+            value={form.category_id}
+            onChange={handleChange}
+            disabled={saving}
+          >
+            <option value="">
+              Selecciona una categoría
+            </option>
+
+            {categories.map((category) => (
+              <option
+                key={category.id}
+                value={category.id}
+              >
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          Cantidad de unidades
+
+          <input
+            name="total_units"
+            type="number"
+            min="0"
+            step="1"
+            required
+            value={form.total_units}
+            onChange={handleChange}
+            disabled={saving}
+          />
+        </label>
+
+        <label className="pa-create-full">
+          Descripción
+
+          <textarea
+            name="description"
+            rows={4}
+            placeholder="Descripción del documento..."
+            value={form.description}
+            onChange={handleChange}
+            disabled={saving}
+          />
+        </label>
+
+        {error && (
+          <p
+            className="pa-create-error"
+            role="alert"
+          >
+            {error}
+          </p>
+        )}
+
+        <div className="pa-form-actions pa-create-full">
+          <button
+            type="button"
+            className="pa-secondary-button"
+            onClick={onCancel}
+            disabled={saving}
+          >
+            Cancelar
+          </button>
+
+          <button
+            type="submit"
+            className="pa-primary-button"
+            disabled={saving}
+          >
+            {saving
+              ? "Guardando..."
+              : "Guardar plano"}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+
+// =====================================================
+// MAIN APPLICATION
+// =====================================================
+
+export default function App() {
+  // Authentication state
+
+  const [user, setUser] = useState(null);
+
+  const [restoringSession, setRestoringSession] =
+    useState(() => Boolean(getToken()));
+
+  const [showLogin, setShowLogin] =
+    useState(false);
+
+  const [loggingOut, setLoggingOut] =
+    useState(false);
+
+
+  // Navigation state
+
+  const [page, setPage] =
+    useState("dashboard");
+
+
+  // Application data
+
+  const [data, setData] =
+    useState(EMPTY_DATA);
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState("");
+
+  const [revision, setRevision] =
+    useState(0);
+
+
+  // Interface state
+
+  const [showPlanForm, setShowPlanForm] =
+    useState(false);
+
+  const [successMessage, setSuccessMessage] =
+    useState("");
+
+
+  // Role permissions
+
+  const authenticated = Boolean(user);
+
+  const canManagePlans =
+    user?.role === "admin";
+
+  const canOperate =
+    user?.role === "admin" ||
+    user?.role === "operator";
+
+  const roleName = user
+    ? ROLE_NAMES[user.role] || "Usuario"
+    : "Visitante";
+
+
   // ===================================================
-  // PANTALLA DE INICIO DE SESIÓN
+  // RESTORE AUTHENTICATION SESSION
+  // ===================================================
+
+  useEffect(() => {
+    if (!getToken()) {
+      return;
+    }
+
+    let active = true;
+
+    getCurrentUser()
+      .then((authenticatedUser) => {
+        if (active) {
+          setUser(authenticatedUser);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          clearToken();
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setRestoringSession(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+
+  // ===================================================
+  // SYNCHRONIZE APPLICATION DATA
+  // ===================================================
+
+  useEffect(() => {
+    if (restoringSession) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    loadApplicationData(
+      authenticated,
+      controller.signal
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setData(result);
+          setError("");
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        if (err.status === 401) {
+          clearToken();
+
+          setUser(null);
+          setData(EMPTY_DATA);
+          setPage("dashboard");
+          setShowPlanForm(false);
+          setSuccessMessage("");
+          setShowLogin(true);
+        }
+
+        setError(err.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    authenticated,
+    restoringSession,
+    revision,
+  ]);
+
+
+  // ===================================================
+  // REFRESH APPLICATION DATA
+  // ===================================================
+
+  async function refreshData() {
+    setError("");
+
+    try {
+      const currentToken = getToken();
+
+      const result = await loadApplicationData(
+        authenticated
+      );
+
+      if (currentToken === getToken()) {
+        setData(result);
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function retryLoad() {
+    setLoading(true);
+    setError("");
+
+    setRevision((current) => current + 1);
+  }
+
+
+  // ===================================================
+  // NAVIGATION
+  // ===================================================
+
+  function navigate(nextPage) {
+    const destination = MENU_ITEMS.find(
+      (item) => item.id === nextPage
+    );
+
+    if (!destination) {
+      return;
+    }
+
+    if (destination.private && !user) {
+      setShowLogin(true);
+      return;
+    }
+
+    setPage(nextPage);
+    setShowPlanForm(false);
+    setSuccessMessage("");
+  }
+
+
+  // ===================================================
+  // LOGIN AND LOGOUT
+  // ===================================================
+
+  function handleLogin(authenticatedUser) {
+    setUser(authenticatedUser);
+    setShowLogin(false);
+    setPage("dashboard");
+    setLoading(true);
+    setError("");
+    setSuccessMessage("");
+  }
+
+  async function handleLogout() {
+    if (loggingOut) {
+      return;
+    }
+
+    setLoggingOut(true);
+
+    try {
+      await logout();
+    } catch (err) {
+      console.error(
+        "Logout request failed:",
+        err
+      );
+    } finally {
+      clearToken();
+
+      setUser(null);
+      setData(EMPTY_DATA);
+      setShowLogin(false);
+      setShowPlanForm(false);
+      setSuccessMessage("");
+      setError("");
+      setPage("dashboard");
+      setLoading(true);
+      setLoggingOut(false);
+    }
+  }
+
+
+  // ===================================================
+  // PLAN REGISTRATION
+  // ===================================================
+
+  function handlePlanCreated(plan) {
+    setShowPlanForm(false);
+
+    setSuccessMessage(
+      `El plano ${plan.code} se registró correctamente.`
+    );
+
+    refreshData();
+  }
+
+
+  // ===================================================
+  // DERIVED INTERFACE DATA
+  // ===================================================
+
+  const visibleMenu = MENU_ITEMS.filter(
+    (item) => !item.private || authenticated
+  );
+
+  const currentPage =
+    visibleMenu.find(
+      (item) => item.id === page
+    ) || visibleMenu[0];
+
+
+  // ===================================================
+  // SESSION LOADING SCREEN
+  // ===================================================
+
+  if (restoringSession) {
+    return (
+      <div className="pa-login-page">
+        <LoadingState />
+      </div>
+    );
+  }
+
+
+  // ===================================================
+  // LOGIN SCREEN
   // ===================================================
 
   if (showLogin && !user) {
@@ -345,27 +1031,26 @@ export default function App() {
           ← Volver al panel
         </button>
 
-        <Login
-          onLogin={(authenticatedUser) => {
-            setUser(authenticatedUser);
-            setShowLogin(false);
-          }}
-        />
+        <Login onLogin={handleLogin} />
       </div>
     );
   }
 
+
   // ===================================================
-  // INTERFAZ PRINCIPAL
+  // APPLICATION INTERFACE
   // ===================================================
 
   return (
     <div className="pa-app">
 
-      {/* MENÚ LATERAL */}
+      {/* Sidebar */}
+
       <aside className="pa-sidebar">
         <div className="pa-brand">
-          <div className="pa-brand-icon">▤</div>
+          <div className="pa-brand-icon">
+            ▤
+          </div>
 
           <div>
             <strong>Plans Archive</strong>
@@ -377,19 +1062,25 @@ export default function App() {
           MENÚ PRINCIPAL
         </p>
 
-        <nav className="pa-sidebar-nav">
-          {MENU_ITEMS.map((item) => (
+        <nav
+          className="pa-sidebar-nav"
+          aria-label="Menú principal"
+        >
+          {visibleMenu.map((item) => (
             <button
               key={item.id}
               type="button"
               className={
-                page === item.id ? "is-active" : ""
+                currentPage.id === item.id
+                  ? "is-active"
+                  : ""
               }
-              onClick={() => {
-                setPage(item.id);
-                setSuccessMessage("");
-                setPlanError("");
-              }}
+              aria-current={
+                currentPage.id === item.id
+                  ? "page"
+                  : undefined
+              }
+              onClick={() => navigate(item.id)}
             >
               <span aria-hidden="true">
                 {item.icon}
@@ -401,42 +1092,58 @@ export default function App() {
         </nav>
 
         <div className="pa-sidebar-bottom">
-          Plans Archive
+          <strong>Plans Archive</strong>
+
           <small>
-            Laravel · React · PostgreSQL
+            Perfil: {roleName}
+          </small>
+
+          <small>
+            Sistema de gestión de planos
           </small>
         </div>
       </aside>
 
-      {/* CONTENIDO PRINCIPAL */}
+
+      {/* Main content */}
+
       <main className="pa-main">
 
-        {/* ENCABEZADO */}
+        {/* Top navigation */}
+
         <header className="pa-topbar">
           <div>
             <span className="pa-eyebrow">
               SISTEMA DE INVENTARIO DOCUMENTAL
             </span>
 
-            <h1>{currentPage?.name}</h1>
+            <h1>{currentPage.name}</h1>
 
             <p>
-              Administración de planos de ingeniería.
+              Gestión y control de planos de ingeniería.
             </p>
           </div>
 
           <div className="pa-account">
             {user ? (
               <>
-                <span>
-                  {user.name || user.email}
-                </span>
+                <div>
+                  <strong>
+                    {user.name || user.email}
+                  </strong>
+
+                  <p>{roleName}</p>
+                </div>
 
                 <button
                   type="button"
+                  className="pa-secondary-button"
                   onClick={handleLogout}
+                  disabled={loggingOut}
                 >
-                  Cerrar sesión
+                  {loggingOut
+                    ? "Cerrando sesión..."
+                    : "Cerrar sesión"}
                 </button>
               </>
             ) : (
@@ -451,11 +1158,16 @@ export default function App() {
           </div>
         </header>
 
+
+        {/* Page content */}
+
         <div className="pa-main-content">
 
-          {/* MENSAJES DEL SISTEMA */}
           {error && (
-            <ErrorMessage message={error} />
+            <ErrorMessage
+              message={error}
+              onRetry={retryLoad}
+            />
           )}
 
           {successMessage && (
@@ -467,277 +1179,166 @@ export default function App() {
             </div>
           )}
 
-          {loading && <LoadingState />}
-
-          {/* PANEL PRINCIPAL */}
-          {page === "dashboard" && (
+          {loading ? (
+            <LoadingState />
+          ) : (
             <>
-              <section className="pa-welcome">
-                <div>
-                  <span>
-                    BIENVENIDO A PLANS ARCHIVE
-                  </span>
 
+              {/* Dashboard */}
+
+              {currentPage.id === "dashboard" && (
+                <Dashboard
+                  user={user}
+                  data={data}
+                  canOperate={canOperate}
+                  canManagePlans={canManagePlans}
+                  onNavigate={navigate}
+                />
+              )}
+
+
+              {/* Plan catalog */}
+
+              {currentPage.id === "catalog" && (
+                <>
+                  <div className="pa-catalog-actions">
+                    <div>
+                      <h2>
+                        Inventario de planos
+                      </h2>
+
+                      <p>
+                        Consulta la información y
+                        disponibilidad de los documentos.
+                      </p>
+                    </div>
+
+                    {canManagePlans && (
+                      <button
+                        type="button"
+                        className="pa-primary-button"
+                        onClick={() => {
+                          setSuccessMessage("");
+
+                          setShowPlanForm(
+                            (current) => !current
+                          );
+                        }}
+                      >
+                        {showPlanForm
+                          ? "Cerrar formulario"
+                          : "+ Nuevo plano"}
+                      </button>
+                    )}
+                  </div>
+
+                  {showPlanForm && canManagePlans && (
+                    <PlanForm
+                      categories={data.categories}
+                      onCancel={() =>
+                        setShowPlanForm(false)
+                      }
+                      onCreated={handlePlanCreated}
+                    />
+                  )}
+
+                  <PlanCatalog
+                    plans={data.plans}
+                    categories={data.categories}
+                  />
+                </>
+              )}
+
+
+              {/* Categories */}
+
+              {currentPage.id === "categories" && (
+                <section className="pa-panel">
                   <h2>
-                    Control de planos en un solo lugar
+                    Categorías registradas
                   </h2>
 
                   <p>
-                    Consulta y administra tu inventario
-                    documental de manera organizada.
+                    Clasificación de los documentos
+                    de ingeniería.
                   </p>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setPage("catalog")}
-                >
-                  Explorar planos →
-                </button>
-              </section>
+                  <div className="pa-category-grid">
+                    {data.categories.map((category) => {
+                      const categoryPlans =
+                        data.plans.filter(
+                          (plan) =>
+                            Number(plan.category_id) ===
+                            Number(category.id)
+                        );
 
-              <section className="pa-stats-grid">
-                <StatCard
-                  title="Planos registrados"
-                  value={plans.length}
-                  icon="▤"
-                />
+                      return (
+                        <div
+                          className="pa-category-tile"
+                          key={category.id}
+                        >
+                          <span aria-hidden="true">
+                            ▣
+                          </span>
 
-                <StatCard
-                  title="Unidades disponibles"
-                  value={availableUnits}
-                  icon="✓"
-                />
+                          <div>
+                            <strong>
+                              {category.name}
+                            </strong>
 
-                <StatCard
-                  title="Categorías"
-                  value={categories.length}
-                  icon="▣"
-                />
-
-                <StatCard
-                  title="Unidades no disponibles"
-                  value={unavailableUnits}
-                  icon="⇄"
-                />
-              </section>
-
-              <PlanCatalog
-                plans={plans}
-                categories={categories}
-              />
-            </>
-          )}
-
-          {/* CATÁLOGO DE PLANOS */}
-          {page === "catalog" && (
-            <>
-              <div className="pa-catalog-actions">
-                <div>
-                  <h2>Inventario de planos</h2>
-                  <p>
-                    Consulta y registra planos de ingeniería.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  className="pa-primary-button"
-                  onClick={
-                    showPlanForm
-                      ? closePlanForm
-                      : openPlanForm
-                  }
-                >
-                  {showPlanForm
-                    ? "Cerrar formulario"
-                    : "+ Nuevo plano"}
-                </button>
-              </div>
-
-              {/* FORMULARIO DE REGISTRO */}
-              {showPlanForm && (
-                <section className="pa-panel pa-create-panel">
-                  <div className="pa-form-heading">
-                    <div>
-                      <h2>Registrar nuevo plano</h2>
-                      <p>
-                        Completa los campos para agregar
-                        un plano al inventario.
-                      </p>
-                    </div>
+                            <p>
+                              {categoryPlans.length}
+                              {" "}planos activos
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  <form
-                    className="pa-create-form"
-                    onSubmit={handleCreatePlan}
-                  >
-                    <label>
-                      Código del plano
-                      <input
-                        name="code"
-                        type="text"
-                        required
-                        maxLength={60}
-                        placeholder="Ej. ARQ-001"
-                        value={newPlan.code}
-                        onChange={handlePlanChange}
-                      />
-                    </label>
-
-                    <label>
-                      Nombre del plano
-                      <input
-                        name="title"
-                        type="text"
-                        required
-                        maxLength={200}
-                        placeholder="Ej. Plano arquitectónico general"
-                        value={newPlan.title}
-                        onChange={handlePlanChange}
-                      />
-                    </label>
-
-                    <label>
-                      Categoría
-                      <select
-                        name="category_id"
-                        required
-                        value={newPlan.category_id}
-                        onChange={handlePlanChange}
-                      >
-                        <option value="">
-                          Selecciona una categoría
-                        </option>
-
-                        {categories.map((category) => (
-                          <option
-                            key={category.id}
-                            value={category.id}
-                          >
-                            {category.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label>
-                      Cantidad de unidades
-                      <input
-                        name="total_units"
-                        type="number"
-                        min="0"
-                        step="1"
-                        required
-                        value={newPlan.total_units}
-                        onChange={handlePlanChange}
-                      />
-                    </label>
-
-                    <label className="pa-create-full">
-                      Descripción
-                      <textarea
-                        name="description"
-                        rows={4}
-                        placeholder="Escribe una descripción del plano..."
-                        value={newPlan.description}
-                        onChange={handlePlanChange}
-                      />
-                    </label>
-
-                    {planError && (
-                      <p
-                        className="pa-create-error"
-                        role="alert"
-                      >
-                        {planError}
-                      </p>
-                    )}
-
-                    <div className="pa-form-actions pa-create-full">
-                      <button
-                        type="button"
-                        className="pa-secondary-button"
-                        onClick={closePlanForm}
-                        disabled={savingPlan}
-                      >
-                        Cancelar
-                      </button>
-
-                      <button
-                        type="submit"
-                        className="pa-primary-button"
-                        disabled={savingPlan}
-                      >
-                        {savingPlan
-                          ? "Guardando..."
-                          : "Guardar plano"}
-                      </button>
-                    </div>
-                  </form>
+                  {data.categories.length === 0 && (
+                    <p>
+                      No hay categorías registradas.
+                    </p>
+                  )}
                 </section>
               )}
 
-              <PlanCatalog
-                plans={plans}
-                categories={categories}
-              />
+
+              {/* Engineers */}
+
+              {currentPage.id === "engineers" &&
+                authenticated && (
+                  <Engineers
+                    engineers={data.engineers}
+                    canOperate={canOperate}
+                    onRefresh={refreshData}
+                  />
+                )}
+
+
+              {/* Loans and returns */}
+
+              {currentPage.id === "loans" &&
+                authenticated && (
+                  <Loans
+                    plans={data.plans}
+                    engineers={data.engineers}
+                    loans={data.loans}
+                    canOperate={canOperate}
+                    onRefresh={refreshData}
+                  />
+                )}
+
+
+              {/* Reports */}
+
+              {currentPage.id === "reports" && (
+                <Reports report={data.report} />
+              )}
+
             </>
           )}
-
-          {/* CATEGORÍAS */}
-          {page === "categories" && (
-            <section className="pa-panel">
-              <h2>Categorías registradas</h2>
-
-              <p>
-                Clasificación de los planos de ingeniería.
-              </p>
-
-              <div className="pa-category-grid">
-                {categories.map((category) => (
-                  <div
-                    className="pa-category-tile"
-                    key={category.id}
-                  >
-                    <span>▣</span>
-                    <strong>{category.name}</strong>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* INGENIEROS */}
-          {page === "engineers" && (
-            <section className="pa-panel">
-              <h2>Gestión de ingenieros</h2>
-              <p>
-                Módulo pendiente de conectar con la API.
-              </p>
-            </section>
-          )}
-
-          {/* PRÉSTAMOS */}
-          {page === "loans" && (
-            <section className="pa-panel">
-              <h2>Préstamos y devoluciones</h2>
-              <p>
-                Módulo pendiente de conectar con la API.
-              </p>
-            </section>
-          )}
-
-          {/* REPORTES */}
-          {page === "reports" && (
-            <section className="pa-panel">
-              <h2>Reportes</h2>
-              <p>
-                Módulo pendiente de conectar con la API.
-              </p>
-            </section>
-          )}
-
         </div>
       </main>
     </div>
