@@ -90,6 +90,10 @@ const ROLE_NAMES = {
   operator: "Planotecario",
 };
 
+const TIME_ZONE = "America/Bogota";
+
+const REFRESH_INTERVAL = 30000;
+
 // =====================================================
 // BUSINESS HELPERS
 // =====================================================
@@ -103,34 +107,83 @@ function isReturned(loan) {
   );
 }
 
-function isOverdue(loan, currentTime) {
-  if (isReturned(loan) || !loan.due_at) {
-    return false;
+function getReturnDate(loan) {
+  return (
+    loan.loan_return?.returned_at ||
+    loan.loanReturn?.returned_at ||
+    loan.returned_at ||
+    loan.return?.returned_at ||
+    null
+  );
+}
+
+function getTimestamp(value) {
+  if (
+    value === null ||
+    value === undefined ||
+    value === ""
+  ) {
+    return null;
   }
 
-  const dueDate = new Date(loan.due_at).getTime();
+  const timestamp = new Date(value).getTime();
+
+  return Number.isFinite(timestamp)
+    ? timestamp
+    : null;
+}
+
+function isOverdue(loan, currentTime) {
+  const dueDate = getTimestamp(loan.due_at);
 
   return (
-    Number.isFinite(dueDate) &&
+    !isReturned(loan) &&
+    dueDate !== null &&
     dueDate < currentTime
   );
 }
 
 function formatDate(value) {
-  if (!value) {
-    return "—";
-  }
+  const timestamp = getTimestamp(value);
 
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
+  if (timestamp === null) {
     return "—";
   }
 
   return new Intl.DateTimeFormat("es-CO", {
     dateStyle: "medium",
-    timeZone: "America/Bogota",
-  }).format(date);
+    timeStyle: "short",
+    timeZone: TIME_ZONE,
+  }).format(new Date(timestamp));
+}
+
+function getDateKey(value) {
+  const timestamp = getTimestamp(value);
+
+  if (timestamp === null) {
+    return "";
+  }
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: TIME_ZONE,
+  }).formatToParts(new Date(timestamp));
+
+  const year = parts.find(
+    (part) => part.type === "year"
+  )?.value;
+
+  const month = parts.find(
+    (part) => part.type === "month"
+  )?.value;
+
+  const day = parts.find(
+    (part) => part.type === "day"
+  )?.value;
+
+  return `${year}-${month}-${day}`;
 }
 
 function getLoanStatus(loan, currentTime) {
@@ -143,6 +196,14 @@ function getLoanStatus(loan, currentTime) {
   }
 
   return "Activo";
+}
+
+function getNumber(value) {
+  const number = Number(value);
+
+  return Number.isFinite(number)
+    ? Math.max(0, number)
+    : 0;
 }
 
 // =====================================================
@@ -181,15 +242,21 @@ async function loadApplicationData(
   ]);
 
   return {
-    plans,
+    plans: Array.isArray(plans)
+      ? plans
+      : [],
 
     categories: Array.isArray(categoriesResult?.data)
       ? categoriesResult.data
       : [],
 
-    engineers,
+    engineers: Array.isArray(engineers)
+      ? engineers
+      : [],
 
-    loans,
+    loans: Array.isArray(loans)
+      ? loans
+      : [],
 
     report: Array.isArray(reportResult?.data)
       ? reportResult.data
@@ -217,6 +284,7 @@ function RecentLoans({
     <section className="pa-panel">
 
       <div className="pa-catalog__heading">
+
         <div>
           <h2>Préstamos recientes</h2>
 
@@ -233,6 +301,7 @@ function RecentLoans({
         >
           Ver todos
         </button>
+
       </div>
 
       <div className="pa-catalog__table-wrap">
@@ -254,7 +323,9 @@ function RecentLoans({
             {recentLoans.map((loan) => (
               <tr key={loan.id}>
 
-                <td>#{loan.id}</td>
+                <td>
+                  <strong>#{loan.id}</strong>
+                </td>
 
                 <td>
                   <strong>
@@ -312,6 +383,204 @@ function RecentLoans({
 }
 
 // =====================================================
+// RECENT RETURNS COMPONENT
+// =====================================================
+
+function RecentReturns({
+  loans,
+  onNavigate,
+}) {
+  const recentReturns = loans
+    .filter(isReturned)
+    .sort(
+      (first, second) =>
+        (getTimestamp(getReturnDate(second)) ?? 0) -
+        (getTimestamp(getReturnDate(first)) ?? 0)
+    )
+    .slice(0, 5);
+
+  return (
+    <section className="pa-panel">
+
+      <div className="pa-catalog__heading">
+
+        <div>
+          <h2>Devoluciones recientes</h2>
+
+          <p>
+            Últimas entregas de planos
+            registradas en el sistema.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="pa-secondary-button"
+          onClick={onNavigate}
+        >
+          Ver devoluciones
+        </button>
+
+      </div>
+
+      <div className="pa-catalog__table-wrap">
+
+        <table className="pa-catalog__table">
+
+          <thead>
+            <tr>
+              <th>Préstamo</th>
+              <th>Plano</th>
+              <th>Ingeniero</th>
+              <th>Fecha de devolución</th>
+              <th>Cumplimiento</th>
+            </tr>
+          </thead>
+
+          <tbody>
+
+            {recentReturns.map((loan) => {
+              const returnedAt = getTimestamp(
+                getReturnDate(loan)
+              );
+
+              const dueAt = getTimestamp(
+                loan.due_at
+              );
+
+              const verified =
+                returnedAt !== null &&
+                dueAt !== null;
+
+              const late =
+                verified && returnedAt > dueAt;
+
+              return (
+                <tr key={loan.id}>
+
+                  <td>#{loan.id}</td>
+
+                  <td>
+                    <strong>
+                      {loan.plan_code_snapshot ||
+                        loan.plan?.code ||
+                        "—"}
+                    </strong>
+                  </td>
+
+                  <td>
+                    {loan.engineer?.full_name || "—"}
+                  </td>
+
+                  <td>
+                    {formatDate(getReturnDate(loan))}
+                  </td>
+
+                  <td>
+                    <span
+                      className={
+                        late || !verified
+                          ? "pa-catalog__status is-unavailable"
+                          : "pa-catalog__status is-available"
+                      }
+                    >
+                      {!verified
+                        ? "Sin fecha verificable"
+                        : late
+                          ? "Fuera de plazo"
+                          : "A tiempo"}
+                    </span>
+                  </td>
+
+                </tr>
+              );
+            })}
+
+            {recentReturns.length === 0 && (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="pa-catalog__empty"
+                >
+                  No hay devoluciones registradas.
+                </td>
+              </tr>
+            )}
+
+          </tbody>
+
+        </table>
+
+      </div>
+
+    </section>
+  );
+}
+
+// =====================================================
+// QUICK ACTIONS COMPONENT
+// =====================================================
+
+function QuickActions({
+  canManagePlans,
+  onNavigate,
+}) {
+  const actions = [
+    {
+      id: "loans",
+      label: "Registrar préstamo",
+    },
+    {
+      id: "returns",
+      label: "Gestionar devolución",
+    },
+    {
+      id: "engineers",
+      label: "Gestionar ingenieros",
+    },
+    {
+      id: "reports",
+      label: "Consultar reportes",
+    },
+  ];
+
+  if (canManagePlans) {
+    actions.push({
+      id: "catalog",
+      label: "Administrar inventario",
+    });
+  }
+
+  return (
+    <section className="pa-panel">
+
+      <h2>Acciones rápidas</h2>
+
+      <p>
+        Accede directamente a las operaciones
+        principales del sistema.
+      </p>
+
+      <div className="pa-category-grid">
+
+        {actions.map((action) => (
+          <button
+            key={action.id}
+            type="button"
+            className="pa-secondary-button"
+            onClick={() => onNavigate(action.id)}
+          >
+            {action.label}
+          </button>
+        ))}
+
+      </div>
+
+    </section>
+  );
+}
+
+// =====================================================
 // DASHBOARD COMPONENT
 // =====================================================
 
@@ -329,14 +598,13 @@ function Dashboard({
     loans,
   } = data;
 
-  const [currentTime, setCurrentTime] = useState(
-    () => Date.now()
-  );
+  const [currentTime, setCurrentTime] =
+    useState(() => Date.now());
 
   useEffect(() => {
     const interval = window.setInterval(() => {
       setCurrentTime(Date.now());
-    }, 30000);
+    }, REFRESH_INTERVAL);
 
     return () => {
       window.clearInterval(interval);
@@ -345,24 +613,42 @@ function Dashboard({
 
   // Inventory statistics
 
-  const availableUnits = plans.reduce(
+  const activePlans = plans.filter(
+    (plan) => plan.is_active
+  );
+
+  const totalUnits = activePlans.reduce(
     (total, plan) =>
-      total + Number(plan.available_units || 0),
+      total + getNumber(plan.total_units),
     0
   );
 
-  const unavailableUnits = plans.reduce(
+  const availableUnits = activePlans.reduce(
+    (total, plan) =>
+      total + getNumber(plan.available_units),
+    0
+  );
+
+  const unavailableUnits = activePlans.reduce(
     (total, plan) =>
       total +
       Math.max(
         0,
-        Number(plan.total_units || 0) -
-          Number(plan.available_units || 0)
+        getNumber(plan.total_units) -
+        getNumber(plan.available_units)
       ),
     0
   );
 
-  // Loan statistics
+  const availabilityPercentage =
+    totalUnits > 0
+      ? (
+          (availableUnits / totalUnits) *
+          100
+        ).toFixed(1)
+      : null;
+
+  // Operational statistics
 
   const activeLoans = loans.filter(
     (loan) => !isReturned(loan)
@@ -378,6 +664,13 @@ function Dashboard({
 
   const activeEngineers = engineers.filter(
     (engineer) => engineer.is_active
+  );
+
+  const today = getDateKey(currentTime);
+
+  const todayReturns = returnedLoans.filter(
+    (loan) =>
+      getDateKey(getReturnDate(loan)) === today
   );
 
   const isOperator =
@@ -435,9 +728,16 @@ function Dashboard({
 
         <StatCard
           title="Planos registrados"
-          value={plans.length}
+          value={activePlans.length}
           description="Planos activos en el inventario"
           icon="▤"
+        />
+
+        <StatCard
+          title="Unidades totales"
+          value={totalUnits}
+          description="Inventario documental activo"
+          icon="▦"
         />
 
         <StatCard
@@ -448,6 +748,13 @@ function Dashboard({
         />
 
         <StatCard
+          title="Unidades no disponibles"
+          value={unavailableUnits}
+          description="Unidades no disponibles de planos activos"
+          icon="⇄"
+        />
+
+        <StatCard
           title="Categorías"
           value={categories.length}
           description="Clasificaciones documentales"
@@ -455,10 +762,14 @@ function Dashboard({
         />
 
         <StatCard
-          title="Unidades no disponibles"
-          value={unavailableUnits}
-          description="Unidades no disponibles de planos activos"
-          icon="⇄"
+          title="Disponibilidad"
+          value={
+            availabilityPercentage === null
+              ? "—"
+              : `${availabilityPercentage}%`
+          }
+          description="Porcentaje del inventario activo"
+          icon="%"
         />
 
         {user && (
@@ -492,6 +803,20 @@ function Dashboard({
               icon="✓"
             />
 
+            <StatCard
+              title="Devoluciones de hoy"
+              value={todayReturns.length}
+              description="Entregas registradas durante el día"
+              icon="▦"
+            />
+
+            <StatCard
+              title="Préstamos históricos"
+              value={loans.length}
+              description="Total de movimientos registrados"
+              icon="▥"
+            />
+
           </>
         )}
 
@@ -500,73 +825,58 @@ function Dashboard({
       {/* Quick actions */}
 
       {canOperate && (
-        <section className="pa-panel">
-
-          <h2>Acciones rápidas</h2>
-
-          <p>
-            Accede directamente a las operaciones
-            principales del sistema.
-          </p>
-
-          <div className="pa-category-grid">
-
-            <button
-              type="button"
-              className="pa-secondary-button"
-              onClick={() => onNavigate("loans")}
-            >
-              Registrar préstamo
-            </button>
-
-            <button
-              type="button"
-              className="pa-secondary-button"
-              onClick={() => onNavigate("returns")}
-            >
-              Gestionar devolución
-            </button>
-
-            <button
-              type="button"
-              className="pa-secondary-button"
-              onClick={() => onNavigate("engineers")}
-            >
-              Gestionar ingenieros
-            </button>
-
-            <button
-              type="button"
-              className="pa-secondary-button"
-              onClick={() => onNavigate("reports")}
-            >
-              Consultar reportes
-            </button>
-
-            {canManagePlans && (
-              <button
-                type="button"
-                className="pa-secondary-button"
-                onClick={() => onNavigate("catalog")}
-              >
-                Administrar inventario
-              </button>
-            )}
-
-          </div>
-
-        </section>
-      )}
-
-      {/* Recent activity */}
-
-      {user && (
-        <RecentLoans
-          loans={loans}
-          currentTime={currentTime}
-          onNavigate={() => onNavigate("loans")}
+        <QuickActions
+          canManagePlans={canManagePlans}
+          onNavigate={onNavigate}
         />
       )}
+
+      {/* Recent operational activity */}
+
+      {user && (
+        <>
+
+          <RecentLoans
+            loans={loans}
+            currentTime={currentTime}
+            onNavigate={() => onNavigate("loans")}
+          />
+
+          <RecentReturns
+            loans={loans}
+            onNavigate={() => onNavigate("returns")}
+          />
+
+        </>
+      )}
+
+      {/* Reports shortcut */}
+
+      <section className="pa-panel">
+
+        <div className="pa-catalog__heading">
+
+          <div>
+            <h2>Reportes y estadísticas</h2>
+
+            <p>
+              Consulta los indicadores de inventario,
+              los planos más solicitados y los reportes
+              disponibles para tu perfil.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="pa-primary-button"
+            onClick={() => onNavigate("reports")}
+          >
+            Ver reportes →
+          </button>
+
+        </div>
+
+      </section>
 
       {/* Read-only catalog */}
 
@@ -576,6 +886,100 @@ function Dashboard({
       />
 
     </>
+  );
+}
+
+// =====================================================
+// CATEGORIES COMPONENT
+// =====================================================
+
+function Categories({
+  categories,
+  plans,
+}) {
+  return (
+    <section className="pa-panel">
+
+      <div className="pa-catalog__heading">
+
+        <div>
+          <h2>Categorías registradas</h2>
+
+          <p>
+            Clasificación de los documentos
+            de ingeniería.
+          </p>
+        </div>
+
+        <span>
+          {categories.length} categorías
+        </span>
+
+      </div>
+
+      <div className="pa-category-grid">
+
+        {categories.map((category) => {
+          const categoryPlans = plans.filter(
+            (plan) =>
+              plan.is_active &&
+              String(plan.category_id) ===
+              String(category.id)
+          );
+
+          const totalUnits = categoryPlans.reduce(
+            (total, plan) =>
+              total + getNumber(plan.total_units),
+            0
+          );
+
+          const availableUnits = categoryPlans.reduce(
+            (total, plan) =>
+              total + getNumber(plan.available_units),
+            0
+          );
+
+          return (
+            <div
+              className="pa-category-tile"
+              key={category.id}
+            >
+
+              <span aria-hidden="true">
+                ▣
+              </span>
+
+              <div>
+
+                <strong>
+                  {category.name}
+                </strong>
+
+                <p>
+                  {categoryPlans.length}
+                  {" "}planos activos
+                </p>
+
+                <small>
+                  {availableUnits} de {totalUnits}
+                  {" "}unidades disponibles
+                </small>
+
+              </div>
+
+            </div>
+          );
+        })}
+
+      </div>
+
+      {categories.length === 0 && (
+        <p>
+          No hay categorías registradas.
+        </p>
+      )}
+
+    </section>
   );
 }
 
@@ -592,8 +996,11 @@ function PlanForm({
     ...EMPTY_PLAN,
   });
 
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [saving, setSaving] =
+    useState(false);
+
+  const [error, setError] =
+    useState("");
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -617,9 +1024,13 @@ function PlanForm({
     try {
       const payload = {
         code: form.code.trim(),
+
         title: form.title.trim(),
+
         description: form.description.trim(),
+
         category_id: Number(form.category_id),
+
         total_units: Number(form.total_units),
       };
 
@@ -673,7 +1084,7 @@ function PlanForm({
         );
       }
 
-      // Register plan
+      // Register plan through the API
 
       const result = await apiRequest("/plans", {
         method: "POST",
@@ -756,6 +1167,7 @@ function PlanForm({
             onChange={handleChange}
             disabled={saving}
           >
+
             <option value="">
               Selecciona una categoría
             </option>
@@ -768,6 +1180,7 @@ function PlanForm({
                 {category.name}
               </option>
             ))}
+
           </select>
         </label>
 
@@ -840,6 +1253,166 @@ function PlanForm({
 }
 
 // =====================================================
+// SIDEBAR COMPONENT
+// =====================================================
+
+function Sidebar({
+  menu,
+  currentPage,
+  roleName,
+  disabled,
+  onNavigate,
+}) {
+  return (
+    <aside className="pa-sidebar">
+
+      <div className="pa-brand">
+
+        <div className="pa-brand-icon">
+          ▤
+        </div>
+
+        <div>
+
+          <strong>Plans Archive</strong>
+
+          <small>
+            Gestión documental
+          </small>
+
+        </div>
+
+      </div>
+
+      <p className="pa-sidebar-label">
+        MENÚ PRINCIPAL
+      </p>
+
+      <nav
+        className="pa-sidebar-nav"
+        aria-label="Menú principal"
+      >
+
+        {menu.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={
+              currentPage.id === item.id
+                ? "is-active"
+                : ""
+            }
+            aria-current={
+              currentPage.id === item.id
+                ? "page"
+                : undefined
+            }
+            onClick={() => onNavigate(item.id)}
+            disabled={disabled}
+          >
+
+            <span aria-hidden="true">
+              {item.icon}
+            </span>
+
+            {item.name}
+
+          </button>
+        ))}
+
+      </nav>
+
+      <div className="pa-sidebar-bottom">
+
+        <strong>Plans Archive</strong>
+
+        <small>
+          Perfil: {roleName}
+        </small>
+
+        <small>
+          Sistema de gestión de planos
+        </small>
+
+      </div>
+
+    </aside>
+  );
+}
+
+// =====================================================
+// TOPBAR COMPONENT
+// =====================================================
+
+function Topbar({
+  currentPage,
+  user,
+  roleName,
+  loggingOut,
+  onLogin,
+  onLogout,
+}) {
+  return (
+    <header className="pa-topbar">
+
+      <div>
+
+        <span className="pa-eyebrow">
+          SISTEMA DE INVENTARIO DOCUMENTAL
+        </span>
+
+        <h1>{currentPage.name}</h1>
+
+        <p>
+          Gestión y control de planos de ingeniería.
+        </p>
+
+      </div>
+
+      <div className="pa-account">
+
+        {user ? (
+          <>
+
+            <div>
+
+              <strong>
+                {user.name || user.email}
+              </strong>
+
+              <p>{roleName}</p>
+
+            </div>
+
+            <button
+              type="button"
+              className="pa-secondary-button"
+              onClick={onLogout}
+              disabled={loggingOut}
+            >
+              {loggingOut
+                ? "Cerrando sesión..."
+                : "Cerrar sesión"}
+            </button>
+
+          </>
+        ) : (
+          <button
+            type="button"
+            className="pa-primary-button"
+            onClick={onLogin}
+          >
+            Iniciar sesión
+          </button>
+        )}
+
+      </div>
+
+    </header>
+  );
+}
+
+// =====================================================
 // MAIN APPLICATION
 // =====================================================
 
@@ -847,7 +1420,8 @@ export default function App() {
 
   // Authentication state
 
-  const [user, setUser] = useState(null);
+  const [user, setUser] =
+    useState(null);
 
   const [restoringSession, setRestoringSession] =
     useState(() => Boolean(getToken()));
@@ -870,6 +1444,9 @@ export default function App() {
 
   const [loading, setLoading] =
     useState(true);
+
+  const [dataReady, setDataReady] =
+    useState(false);
 
   const [error, setError] =
     useState("");
@@ -947,18 +1524,27 @@ export default function App() {
 
     const controller = new AbortController();
 
+    const currentToken = getToken();
+
     loadApplicationData(
       authenticated,
       controller.signal
     )
       .then((result) => {
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          currentToken === getToken()
+        ) {
           setData(result);
+          setDataReady(true);
           setError("");
         }
       })
       .catch((err) => {
-        if (controller.signal.aborted) {
+        if (
+          controller.signal.aborted ||
+          currentToken !== getToken()
+        ) {
           return;
         }
 
@@ -967,6 +1553,7 @@ export default function App() {
 
           setUser(null);
           setData(EMPTY_DATA);
+          setDataReady(false);
           setPage("dashboard");
           setShowPlanForm(false);
           setSuccessMessage("");
@@ -1009,6 +1596,7 @@ export default function App() {
 
       if (currentToken === getToken()) {
         setData(result);
+        setDataReady(true);
       }
 
       return result;
@@ -1025,6 +1613,7 @@ export default function App() {
 
           setUser(null);
           setData(EMPTY_DATA);
+          setDataReady(false);
           setPage("dashboard");
           setShowPlanForm(false);
           setSuccessMessage("");
@@ -1066,6 +1655,11 @@ export default function App() {
     setPage(nextPage);
     setShowPlanForm(false);
     setSuccessMessage("");
+
+    window.scrollTo({
+      top: 0,
+      behavior: "auto",
+    });
   }
 
   // ===================================================
@@ -1076,6 +1670,8 @@ export default function App() {
     setUser(authenticatedUser);
     setShowLogin(false);
     setPage("dashboard");
+    setData(EMPTY_DATA);
+    setDataReady(false);
     setLoading(true);
     setError("");
     setSuccessMessage("");
@@ -1106,6 +1702,7 @@ export default function App() {
 
       setUser(null);
       setData(EMPTY_DATA);
+      setDataReady(false);
       setShowLogin(false);
       setShowPlanForm(false);
       setSuccessMessage("");
@@ -1131,8 +1728,8 @@ export default function App() {
       await refreshData();
 
     } catch {
-      // The creation succeeded.
-      // The refresh error is displayed separately.
+      // The plan was successfully created.
+      // Refresh errors are displayed separately.
     }
   }
 
@@ -1193,77 +1790,13 @@ export default function App() {
 
       {/* Sidebar */}
 
-      <aside className="pa-sidebar">
-
-        <div className="pa-brand">
-
-          <div className="pa-brand-icon">
-            ▤
-          </div>
-
-          <div>
-            <strong>Plans Archive</strong>
-
-            <small>
-              Gestión documental
-            </small>
-          </div>
-
-        </div>
-
-        <p className="pa-sidebar-label">
-          MENÚ PRINCIPAL
-        </p>
-
-        <nav
-          className="pa-sidebar-nav"
-          aria-label="Menú principal"
-        >
-
-          {visibleMenu.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={
-                currentPage.id === item.id
-                  ? "is-active"
-                  : ""
-              }
-              aria-current={
-                currentPage.id === item.id
-                  ? "page"
-                  : undefined
-              }
-              onClick={() => navigate(item.id)}
-              disabled={loggingOut}
-            >
-
-              <span aria-hidden="true">
-                {item.icon}
-              </span>
-
-              {item.name}
-
-            </button>
-          ))}
-
-        </nav>
-
-        <div className="pa-sidebar-bottom">
-
-          <strong>Plans Archive</strong>
-
-          <small>
-            Perfil: {roleName}
-          </small>
-
-          <small>
-            Sistema de gestión de planos
-          </small>
-
-        </div>
-
-      </aside>
+      <Sidebar
+        menu={visibleMenu}
+        currentPage={currentPage}
+        roleName={roleName}
+        disabled={loggingOut}
+        onNavigate={navigate}
+      />
 
       {/* Main content */}
 
@@ -1271,62 +1804,14 @@ export default function App() {
 
         {/* Top navigation */}
 
-        <header className="pa-topbar">
-
-          <div>
-
-            <span className="pa-eyebrow">
-              SISTEMA DE INVENTARIO DOCUMENTAL
-            </span>
-
-            <h1>{currentPage.name}</h1>
-
-            <p>
-              Gestión y control de planos de ingeniería.
-            </p>
-
-          </div>
-
-          <div className="pa-account">
-
-            {user ? (
-              <>
-
-                <div>
-
-                  <strong>
-                    {user.name || user.email}
-                  </strong>
-
-                  <p>{roleName}</p>
-
-                </div>
-
-                <button
-                  type="button"
-                  className="pa-secondary-button"
-                  onClick={handleLogout}
-                  disabled={loggingOut}
-                >
-                  {loggingOut
-                    ? "Cerrando sesión..."
-                    : "Cerrar sesión"}
-                </button>
-
-              </>
-            ) : (
-              <button
-                type="button"
-                className="pa-primary-button"
-                onClick={() => setShowLogin(true)}
-              >
-                Iniciar sesión
-              </button>
-            )}
-
-          </div>
-
-        </header>
+        <Topbar
+          currentPage={currentPage}
+          user={user}
+          roleName={roleName}
+          loggingOut={loggingOut}
+          onLogin={() => setShowLogin(true)}
+          onLogout={handleLogout}
+        />
 
         {/* Page content */}
 
@@ -1350,8 +1835,29 @@ export default function App() {
             </div>
           )}
 
+          {/* Application loading state */}
+
           {loading || loggingOut ? (
             <LoadingState />
+          ) : !dataReady ? (
+            <section className="pa-panel">
+
+              <h2>Información no disponible</h2>
+
+              <p>
+                No fue posible cargar los datos
+                necesarios para mostrar esta vista.
+              </p>
+
+              <button
+                type="button"
+                className="pa-primary-button"
+                onClick={retryLoad}
+              >
+                Intentar nuevamente
+              </button>
+
+            </section>
           ) : (
             <>
 
@@ -1376,9 +1882,7 @@ export default function App() {
 
                     <div>
 
-                      <h2>
-                        Inventario de planos
-                      </h2>
+                      <h2>Inventario de planos</h2>
 
                       <p>
                         Consulta y administra la información
@@ -1430,63 +1934,10 @@ export default function App() {
               {/* Categories */}
 
               {currentPage.id === "categories" && (
-                <section className="pa-panel">
-
-                  <h2>
-                    Categorías registradas
-                  </h2>
-
-                  <p>
-                    Clasificación de los documentos
-                    de ingeniería.
-                  </p>
-
-                  <div className="pa-category-grid">
-
-                    {data.categories.map((category) => {
-                      const categoryPlans =
-                        data.plans.filter(
-                          (plan) =>
-                            Number(plan.category_id) ===
-                            Number(category.id)
-                        );
-
-                      return (
-                        <div
-                          className="pa-category-tile"
-                          key={category.id}
-                        >
-
-                          <span aria-hidden="true">
-                            ▣
-                          </span>
-
-                          <div>
-
-                            <strong>
-                              {category.name}
-                            </strong>
-
-                            <p>
-                              {categoryPlans.length}
-                              {" "}planos activos
-                            </p>
-
-                          </div>
-
-                        </div>
-                      );
-                    })}
-
-                  </div>
-
-                  {data.categories.length === 0 && (
-                    <p>
-                      No hay categorías registradas.
-                    </p>
-                  )}
-
-                </section>
+                <Categories
+                  categories={data.categories}
+                  plans={data.plans}
+                />
               )}
 
               {/* Engineers */}
@@ -1525,11 +1976,25 @@ export default function App() {
                   />
                 )}
 
-              {/* Reports */}
+              {/* Reports and analytics */}
 
               {currentPage.id === "reports" && (
                 <Reports
                   report={data.report}
+                  plans={data.plans}
+                  categories={data.categories}
+                  engineers={
+                    authenticated
+                      ? data.engineers
+                      : []
+                  }
+                  loans={
+                    authenticated
+                      ? data.loans
+                      : []
+                  }
+                  authenticated={authenticated}
+                  onRefresh={refreshData}
                 />
               )}
 
