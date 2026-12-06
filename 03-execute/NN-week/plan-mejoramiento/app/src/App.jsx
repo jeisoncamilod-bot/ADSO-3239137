@@ -19,7 +19,6 @@ import {
   clearToken,
 } from "./services/auth";
 
-
 // =====================================================
 // APPLICATION CONFIGURATION
 // =====================================================
@@ -84,7 +83,6 @@ const ROLE_NAMES = {
   operator: "Planotecario",
 };
 
-
 // =====================================================
 // BUSINESS HELPERS
 // =====================================================
@@ -134,12 +132,14 @@ function getLoanStatus(loan) {
   return "Activo";
 }
 
-
 // =====================================================
-// DATA SERVICE
+// APPLICATION DATA SERVICE
 // =====================================================
 
-async function loadApplicationData(authenticated, signal) {
+async function loadApplicationData(
+  authenticated,
+  signal
+) {
   const options = { signal };
 
   const [
@@ -184,9 +184,8 @@ async function loadApplicationData(authenticated, signal) {
   };
 }
 
-
 // =====================================================
-// RECENT LOANS COMPONENT
+// RECENT LOANS
 // =====================================================
 
 function RecentLoans({ loans, onNavigate }) {
@@ -214,8 +213,8 @@ function RecentLoans({ loans, onNavigate }) {
         </button>
       </div>
 
-      <div className="table-container">
-        <table>
+      <div className="pa-catalog__table-wrap">
+        <table className="pa-catalog__table">
           <thead>
             <tr>
               <th>Préstamo</th>
@@ -278,9 +277,8 @@ function RecentLoans({ loans, onNavigate }) {
   );
 }
 
-
 // =====================================================
-// DASHBOARD COMPONENT
+// DASHBOARD
 // =====================================================
 
 function Dashboard({
@@ -330,6 +328,8 @@ function Dashboard({
 
   return (
     <>
+      {/* Welcome section */}
+
       <section className="pa-welcome">
         <div>
           <span>
@@ -349,7 +349,7 @@ function Dashboard({
           <p>
             {isOperator
               ? "Administra los préstamos, las devoluciones y los registros de ingenieros."
-              : "Consulta y administra el inventario documental de ingeniería desde una plataforma centralizada."}
+              : "Gestiona y consulta el inventario documental de ingeniería desde una plataforma centralizada."}
           </p>
         </div>
 
@@ -367,6 +367,8 @@ function Dashboard({
         </button>
       </section>
 
+      {/* Inventory statistics */}
+
       <section className="pa-stats-grid">
         <StatCard
           title="Planos registrados"
@@ -378,7 +380,7 @@ function Dashboard({
         <StatCard
           title="Unidades disponibles"
           value={availableUnits}
-          description="Unidades disponibles para préstamo"
+          description="Disponibles para préstamo"
           icon="✓"
         />
 
@@ -429,6 +431,8 @@ function Dashboard({
         )}
       </section>
 
+      {/* Quick actions */}
+
       {canOperate && (
         <section className="pa-panel">
           <h2>Acciones rápidas</h2>
@@ -438,9 +442,7 @@ function Dashboard({
             principales del sistema.
           </p>
 
-          <div
-            className="pa-category-grid"
-          >
+          <div className="pa-category-grid">
             <button
               type="button"
               className="pa-secondary-button"
@@ -486,12 +488,16 @@ function Dashboard({
         </section>
       )}
 
+      {/* Recent activity */}
+
       {user && (
         <RecentLoans
           loans={loans}
           onNavigate={() => onNavigate("loans")}
         />
       )}
+
+      {/* Read-only catalog */}
 
       <PlanCatalog
         plans={plans}
@@ -500,7 +506,6 @@ function Dashboard({
     </>
   );
 }
-
 
 // =====================================================
 // PLAN REGISTRATION FORM
@@ -689,7 +694,7 @@ function PlanForm({
 
         {error && (
           <p
-            className="pa-create-error"
+            className="pa-create-error pa-create-full"
             role="alert"
           >
             {error}
@@ -721,7 +726,6 @@ function PlanForm({
   );
 }
 
-
 // =====================================================
 // MAIN APPLICATION
 // =====================================================
@@ -740,12 +744,10 @@ export default function App() {
   const [loggingOut, setLoggingOut] =
     useState(false);
 
-
   // Navigation state
 
   const [page, setPage] =
     useState("dashboard");
-
 
   // Application data
 
@@ -761,7 +763,6 @@ export default function App() {
   const [revision, setRevision] =
     useState(0);
 
-
   // Interface state
 
   const [showPlanForm, setShowPlanForm] =
@@ -769,7 +770,6 @@ export default function App() {
 
   const [successMessage, setSuccessMessage] =
     useState("");
-
 
   // Role permissions
 
@@ -785,7 +785,6 @@ export default function App() {
   const roleName = user
     ? ROLE_NAMES[user.role] || "Usuario"
     : "Visitante";
-
 
   // ===================================================
   // RESTORE AUTHENTICATION SESSION
@@ -820,7 +819,6 @@ export default function App() {
       active = false;
     };
   }, []);
-
 
   // ===================================================
   // SYNCHRONIZE APPLICATION DATA
@@ -876,17 +874,16 @@ export default function App() {
     revision,
   ]);
 
-
   // ===================================================
   // REFRESH APPLICATION DATA
   // ===================================================
 
   async function refreshData() {
+    const currentToken = getToken();
+
     setError("");
 
     try {
-      const currentToken = getToken();
-
       const result = await loadApplicationData(
         authenticated
       );
@@ -894,8 +891,24 @@ export default function App() {
       if (currentToken === getToken()) {
         setData(result);
       }
+
+      return result;
     } catch (err) {
-      setError(err.message);
+      if (currentToken === getToken()) {
+        setError(err.message);
+
+        if (err.status === 401) {
+          clearToken();
+          setUser(null);
+          setData(EMPTY_DATA);
+          setPage("dashboard");
+          setShowPlanForm(false);
+          setSuccessMessage("");
+          setShowLogin(true);
+        }
+      }
+
+      throw err;
     }
   }
 
@@ -905,7 +918,6 @@ export default function App() {
 
     setRevision((current) => current + 1);
   }
-
 
   // ===================================================
   // NAVIGATION
@@ -930,9 +942,8 @@ export default function App() {
     setSuccessMessage("");
   }
 
-
   // ===================================================
-  // LOGIN AND LOGOUT
+  // LOGIN
   // ===================================================
 
   function handleLogin(authenticatedUser) {
@@ -943,6 +954,10 @@ export default function App() {
     setError("");
     setSuccessMessage("");
   }
+
+  // ===================================================
+  // LOGOUT
+  // ===================================================
 
   async function handleLogout() {
     if (loggingOut) {
@@ -973,21 +988,24 @@ export default function App() {
     }
   }
 
-
   // ===================================================
   // PLAN REGISTRATION
   // ===================================================
 
-  function handlePlanCreated(plan) {
+  async function handlePlanCreated(plan) {
     setShowPlanForm(false);
 
     setSuccessMessage(
       `El plano ${plan.code} se registró correctamente.`
     );
 
-    refreshData();
+    try {
+      await refreshData();
+    } catch {
+      // The creation succeeded, but the refresh failed.
+      // The refresh error is displayed separately.
+    }
   }
-
 
   // ===================================================
   // DERIVED INTERFACE DATA
@@ -1002,7 +1020,6 @@ export default function App() {
       (item) => item.id === page
     ) || visibleMenu[0];
 
-
   // ===================================================
   // SESSION LOADING SCREEN
   // ===================================================
@@ -1014,7 +1031,6 @@ export default function App() {
       </div>
     );
   }
-
 
   // ===================================================
   // LOGIN SCREEN
@@ -1036,7 +1052,6 @@ export default function App() {
     );
   }
 
-
   // ===================================================
   // APPLICATION INTERFACE
   // ===================================================
@@ -1054,7 +1069,10 @@ export default function App() {
 
           <div>
             <strong>Plans Archive</strong>
-            <small>Gestión documental</small>
+
+            <small>
+              Gestión documental
+            </small>
           </div>
         </div>
 
@@ -1103,7 +1121,6 @@ export default function App() {
           </small>
         </div>
       </aside>
-
 
       {/* Main content */}
 
@@ -1158,10 +1175,11 @@ export default function App() {
           </div>
         </header>
 
-
         {/* Page content */}
 
         <div className="pa-main-content">
+
+          {/* System messages */}
 
           {error && (
             <ErrorMessage
@@ -1196,7 +1214,6 @@ export default function App() {
                 />
               )}
 
-
               {/* Plan catalog */}
 
               {currentPage.id === "catalog" && (
@@ -1208,8 +1225,8 @@ export default function App() {
                       </h2>
 
                       <p>
-                        Consulta la información y
-                        disponibilidad de los documentos.
+                        Consulta y administra la información
+                        y disponibilidad de los documentos.
                       </p>
                     </div>
 
@@ -1245,10 +1262,11 @@ export default function App() {
                   <PlanCatalog
                     plans={data.plans}
                     categories={data.categories}
+                    canManagePlans={canManagePlans}
+                    onRefresh={refreshData}
                   />
                 </>
               )}
-
 
               {/* Categories */}
 
@@ -1304,7 +1322,6 @@ export default function App() {
                 </section>
               )}
 
-
               {/* Engineers */}
 
               {currentPage.id === "engineers" &&
@@ -1315,7 +1332,6 @@ export default function App() {
                     onRefresh={refreshData}
                   />
                 )}
-
 
               {/* Loans and returns */}
 
@@ -1330,11 +1346,12 @@ export default function App() {
                   />
                 )}
 
-
               {/* Reports */}
 
               {currentPage.id === "reports" && (
-                <Reports report={data.report} />
+                <Reports
+                  report={data.report}
+                />
               )}
 
             </>
