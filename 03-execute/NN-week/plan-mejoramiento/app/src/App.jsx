@@ -22,6 +22,7 @@ import {
 } from "./services/auth";
 
 // =====================================================
+// PLANS ARCHIVE
 // APPLICATION CONFIGURATION
 // =====================================================
 
@@ -211,10 +212,36 @@ function getNumber(value) {
 }
 
 // =====================================================
+// STATISTICAL INDICATOR HELPERS
+// =====================================================
+
+function getAvailabilityVariant(percentage) {
+  if (
+    percentage === null ||
+    !Number.isFinite(Number(percentage))
+  ) {
+    return "neutral";
+  }
+
+  if (Number(percentage) >= 80) {
+    return "success";
+  }
+
+  if (Number(percentage) >= 40) {
+    return "warning";
+  }
+
+  return "danger";
+}
+
+// =====================================================
 // APPLICATION DATA SERVICE
 // =====================================================
 
-async function loadApplicationData(authenticated, signal) {
+async function loadApplicationData(
+  authenticated,
+  signal
+) {
   const options = { signal };
 
   const [
@@ -334,7 +361,9 @@ function RecentLoans({
                     {loan.engineer?.full_name || "—"}
                   </td>
 
-                  <td>{formatDate(loan.due_at)}</td>
+                  <td>
+                    {formatDate(loan.due_at)}
+                  </td>
 
                   <td>
                     <span
@@ -422,7 +451,9 @@ function RecentReturns({ loans, onNavigate }) {
                 getReturnDate(loan)
               );
 
-              const dueAt = getTimestamp(loan.due_at);
+              const dueAt = getTimestamp(
+                loan.due_at
+              );
 
               const verified =
                 returnedAt !== null &&
@@ -582,7 +613,9 @@ function Dashboard({
     };
   }, []);
 
-  // Inventory statistics
+  // ===================================================
+  // INVENTORY STATISTICS
+  // ===================================================
 
   const activePlans = plans.filter(
     (plan) => plan.is_active
@@ -613,10 +646,14 @@ function Dashboard({
 
   const availabilityPercentage =
     totalUnits > 0
-      ? ((availableUnits / totalUnits) * 100).toFixed(1)
+      ? Number(
+          ((availableUnits / totalUnits) * 100).toFixed(1)
+        )
       : null;
 
-  // Operational statistics
+  // ===================================================
+  // OPERATIONAL STATISTICS
+  // ===================================================
 
   const activeLoans = loans.filter(
     (loan) => !isReturned(loan)
@@ -642,6 +679,10 @@ function Dashboard({
   const todayLoans = loans.filter(
     (loan) => getDateKey(loan.loaned_at) === today
   );
+
+  // ===================================================
+  // DASHBOARD INTERFACE
+  // ===================================================
 
   return (
     <>
@@ -696,12 +737,16 @@ function Dashboard({
         </div>
       </div>
 
-      <section className="pa-stats-grid">
+      <section
+        className="pa-stats-grid"
+        aria-label="Indicadores de inventario"
+      >
         <StatCard
           title="Planos registrados"
           value={activePlans.length}
           description="Referencias activas"
           icon="▤"
+          variant="info"
         />
 
         <StatCard
@@ -709,6 +754,7 @@ function Dashboard({
           value={totalUnits}
           description="Inventario documental activo"
           icon="▦"
+          variant="neutral"
         />
 
         <StatCard
@@ -716,6 +762,11 @@ function Dashboard({
           value={availableUnits}
           description="Disponibles para préstamo"
           icon="✓"
+          variant={
+            availableUnits > 0
+              ? "success"
+              : "warning"
+          }
         />
 
         <StatCard
@@ -723,6 +774,11 @@ function Dashboard({
           value={unavailableUnits}
           description="Unidades de planos activos no disponibles"
           icon="⇄"
+          variant={
+            unavailableUnits > 0
+              ? "warning"
+              : "success"
+          }
         />
 
         <StatCard
@@ -730,17 +786,18 @@ function Dashboard({
           value={categories.length}
           description="Clasificaciones documentales"
           icon="▣"
+          variant="info"
         />
 
         <StatCard
           title="Disponibilidad"
-          value={
-            availabilityPercentage === null
-              ? "—"
-              : `${availabilityPercentage}%`
-          }
+          value={availabilityPercentage}
+          unit="%"
           description="Porcentaje del inventario activo"
           icon="%"
+          variant={getAvailabilityVariant(
+            availabilityPercentage
+          )}
         />
       </section>
 
@@ -759,12 +816,16 @@ function Dashboard({
             </div>
           </div>
 
-          <section className="pa-stats-grid">
+          <section
+            className="pa-stats-grid"
+            aria-label="Indicadores operativos"
+          >
             <StatCard
               title="Ingenieros activos"
               value={activeEngineers.length}
               description="Ingenieros habilitados"
               icon="♙"
+              variant="info"
             />
 
             <StatCard
@@ -772,13 +833,27 @@ function Dashboard({
               value={activeLoans.length}
               description="Pendientes de devolución"
               icon="⇄"
+              variant={
+                activeLoans.length > 0
+                  ? "warning"
+                  : "success"
+              }
             />
 
             <StatCard
               title="Préstamos vencidos"
               value={overdueLoans.length}
-              description="Requieren seguimiento"
+              description={
+                overdueLoans.length > 0
+                  ? "Requieren atención inmediata"
+                  : "No hay préstamos vencidos"
+              }
               icon="!"
+              variant={
+                overdueLoans.length > 0
+                  ? "danger"
+                  : "success"
+              }
             />
 
             <StatCard
@@ -786,6 +861,7 @@ function Dashboard({
               value={returnedLoans.length}
               description="Total de préstamos devueltos"
               icon="↶"
+              variant="operator"
             />
 
             <StatCard
@@ -793,6 +869,7 @@ function Dashboard({
               value={todayLoans.length}
               description="Entregas realizadas durante el día"
               icon="▦"
+              variant="info"
             />
 
             <StatCard
@@ -800,6 +877,7 @@ function Dashboard({
               value={todayReturns.length}
               description="Documentos recibidos durante el día"
               icon="✓"
+              variant="success"
             />
 
             <StatCard
@@ -807,6 +885,7 @@ function Dashboard({
               value={loans.length}
               description="Total de movimientos registrados"
               icon="▥"
+              variant="neutral"
             />
 
             <StatCard
@@ -814,6 +893,7 @@ function Dashboard({
               value={engineers.length}
               description="Total de registros de ingenieros"
               icon="♙"
+              variant="info"
             />
           </section>
         </>
@@ -822,8 +902,20 @@ function Dashboard({
       {/* Operational alerts */}
 
       {canOperate && overdueLoans.length > 0 && (
-        <section className="pa-panel pa-operator-alert">
-          <h2>Préstamos que requieren atención</h2>
+        <section
+          className="pa-panel pa-operator-alert"
+          style={{
+            borderLeft: "4px solid #b91c1c",
+            background: "#fef2f2",
+          }}
+        >
+          <h2
+            style={{
+              color: "#b91c1c",
+            }}
+          >
+            Préstamos que requieren atención
+          </h2>
 
           <p>
             Hay {overdueLoans.length} préstamos vencidos
@@ -917,7 +1009,9 @@ function Categories({ categories, plans }) {
           </p>
         </div>
 
-        <span>{categories.length} categorías</span>
+        <span>
+          {categories.length} categorías
+        </span>
       </div>
 
       <div className="pa-category-grid">
@@ -946,10 +1040,14 @@ function Categories({ categories, plans }) {
               className="pa-category-tile"
               key={category.id}
             >
-              <span aria-hidden="true">▣</span>
+              <span aria-hidden="true">
+                ▣
+              </span>
 
               <div>
-                <strong>{category.name}</strong>
+                <strong>
+                  {category.name}
+                </strong>
 
                 <p>
                   {categoryPlans.length} planos activos
@@ -1208,9 +1306,13 @@ function PlanForm({
           <button
             type="submit"
             className="pa-primary-button"
-            disabled={saving || categories.length === 0}
+            disabled={
+              saving || categories.length === 0
+            }
           >
-            {saving ? "Guardando..." : "Guardar plano"}
+            {saving
+              ? "Guardando..."
+              : "Guardar plano"}
           </button>
         </div>
       </form>
@@ -1232,7 +1334,9 @@ function Sidebar({
   return (
     <aside className="pa-sidebar">
       <div className="pa-brand">
-        <div className="pa-brand-icon">▤</div>
+        <div className="pa-brand-icon">
+          ▤
+        </div>
 
         <div>
           <strong>Plans Archive</strong>
@@ -1278,9 +1382,13 @@ function Sidebar({
       <div className="pa-sidebar-bottom">
         <strong>Plans Archive</strong>
 
-        <small>Perfil: {roleName}</small>
+        <small>
+          Perfil: {roleName}
+        </small>
 
-        <small>Sistema de gestión de planos</small>
+        <small>
+          Sistema de gestión de planos
+        </small>
       </div>
     </aside>
   );
@@ -1353,34 +1461,50 @@ function Topbar({
 // =====================================================
 
 export default function App() {
-  // Authentication state
+  // ===================================================
+  // AUTHENTICATION STATE
+  // ===================================================
 
   const [user, setUser] = useState(null);
 
   const [restoringSession, setRestoringSession] =
     useState(() => Boolean(getToken()));
 
-  const [showLogin, setShowLogin] = useState(false);
+  const [showLogin, setShowLogin] =
+    useState(false);
 
-  const [loggingOut, setLoggingOut] = useState(false);
+  const [loggingOut, setLoggingOut] =
+    useState(false);
 
-  // Navigation state
+  // ===================================================
+  // NAVIGATION STATE
+  // ===================================================
 
-  const [page, setPage] = useState("dashboard");
+  const [page, setPage] =
+    useState("dashboard");
 
-  // Application data
+  // ===================================================
+  // APPLICATION DATA
+  // ===================================================
 
-  const [data, setData] = useState(EMPTY_DATA);
+  const [data, setData] =
+    useState(EMPTY_DATA);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] =
+    useState(true);
 
-  const [dataReady, setDataReady] = useState(false);
+  const [dataReady, setDataReady] =
+    useState(false);
 
-  const [error, setError] = useState("");
+  const [error, setError] =
+    useState("");
 
-  const [revision, setRevision] = useState(0);
+  const [revision, setRevision] =
+    useState(0);
 
-  // Interface state
+  // ===================================================
+  // INTERFACE STATE
+  // ===================================================
 
   const [showPlanForm, setShowPlanForm] =
     useState(false);
@@ -1394,13 +1518,16 @@ export default function App() {
 
   const authenticated = Boolean(user);
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin =
+    user?.role === "admin";
 
-  const isOperator = user?.role === "operator";
+  const isOperator =
+    user?.role === "operator";
 
   const canManagePlans = isAdmin;
 
-  const canOperate = isAdmin || isOperator;
+  const canOperate =
+    isAdmin || isOperator;
 
   const roleName = user
     ? ROLE_NAMES[user.role] || "Usuario"
@@ -1562,7 +1689,9 @@ export default function App() {
     setLoading(true);
     setError("");
 
-    setRevision((current) => current + 1);
+    setRevision(
+      (current) => current + 1
+    );
   }
 
   // ===================================================
@@ -1778,7 +1907,9 @@ export default function App() {
             <LoadingState />
           ) : !dataReady ? (
             <section className="pa-panel">
-              <h2>Información no disponible</h2>
+              <h2>
+                Información no disponible
+              </h2>
 
               <p>
                 No fue posible cargar los datos
