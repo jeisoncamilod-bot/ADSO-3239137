@@ -3,6 +3,11 @@
 // REUSABLE ROLE-BASED NAVIGATION MENU
 // =====================================================
 
+const AUTHORIZED_ROLES = Object.freeze([
+  "admin",
+  "operator",
+]);
+
 const NAVIGATION_VARIANTS = Object.freeze({
   default: "#60a5fa",
   admin: "#60a5fa",
@@ -12,6 +17,7 @@ const NAVIGATION_VARIANTS = Object.freeze({
   danger: "#fca5a5",
   info: "#7dd3fc",
   neutral: "#cbd5e1",
+  profile: "#c4b5fd",
 });
 
 // =====================================================
@@ -32,12 +38,21 @@ const NAVIGATION_GROUPS = [
   {
     id: "operations",
     title: "Operaciones",
-    modules: ["engineers", "loans", "returns"],
+    modules: [
+      "engineers",
+      "loans",
+      "returns",
+    ],
   },
   {
     id: "analytics",
     title: "Análisis de información",
     modules: ["reports"],
+  },
+  {
+    id: "account",
+    title: "Mi cuenta",
+    modules: ["profile"],
   },
 ];
 
@@ -46,6 +61,27 @@ const KNOWN_MODULES = new Set(
     (group) => group.modules
   )
 );
+
+const PROTECTED_MODULES = new Set([
+  "engineers",
+  "loans",
+  "returns",
+  "profile",
+]);
+
+// =====================================================
+// DEFAULT MODULE ICONS
+// =====================================================
+
+const MODULE_ICONS = Object.freeze({
+  dashboard: "▦",
+  catalog: "▤",
+  categories: "▣",
+  engineers: "♙",
+  loans: "⇄",
+  returns: "↶",
+  reports: "▥",
+});
 
 // =====================================================
 // NAVIGATION STYLES
@@ -65,6 +101,13 @@ const STYLES = {
     flexDirection: "column",
     gap: "5px",
     minWidth: 0,
+  },
+
+  accountGroup: {
+    borderTop:
+      "1px solid rgba(148, 163, 184, 0.18)",
+    marginTop: "12px",
+    paddingTop: "6px",
   },
 
   groupTitle: {
@@ -89,6 +132,8 @@ const STYLES = {
     borderRadius: "8px",
     textAlign: "left",
     boxSizing: "border-box",
+    transition:
+      "background-color 160ms ease, color 160ms ease, border-color 160ms ease",
   },
 
   icon: {
@@ -126,7 +171,15 @@ const STYLES = {
 };
 
 // =====================================================
-// NAVIGATION HELPERS
+// ROLE VALIDATION
+// =====================================================
+
+function isAuthorizedRole(role) {
+  return AUTHORIZED_ROLES.includes(role);
+}
+
+// =====================================================
+// NAVIGATION COLOR RESOLUTION
 // =====================================================
 
 function getNavigationColor(variant) {
@@ -143,16 +196,63 @@ function getNavigationColor(variant) {
   return NAVIGATION_VARIANTS.default;
 }
 
+// =====================================================
+// ACTIVE MODULE BACKGROUND
+// =====================================================
+
+function getActiveBackground(role) {
+  if (role === "operator") {
+    return "rgba(20, 184, 166, 0.18)";
+  }
+
+  return "rgba(59, 130, 246, 0.18)";
+}
+
+// =====================================================
+// MODULE ACCESS VALIDATION
+// =====================================================
+
 function canAccessModule(item, role) {
-  if (!item.private) {
+  const requiresAuthentication =
+    Boolean(item.private) ||
+    PROTECTED_MODULES.has(item.id);
+
+  if (!requiresAuthentication) {
     return true;
   }
 
-  return (
-    role === "admin" ||
-    role === "operator"
-  );
+  return isAuthorizedRole(role);
 }
+
+// =====================================================
+// MODULE VARIANT RESOLUTION
+// =====================================================
+
+function getModuleVariant(item, role) {
+  const usesRoleVariant =
+    item.id === "dashboard" ||
+    item.id === "profile";
+
+  if (usesRoleVariant) {
+    if (role === "admin") {
+      return "admin";
+    }
+
+    if (role === "operator") {
+      return "operator";
+    }
+  }
+
+  if (item.id === "profile") {
+    return "profile";
+  }
+
+  return item.variant || "default";
+}
+
+// =====================================================
+// MODULE NORMALIZATION
+// =====================================================
 
 function normalizeModules(items, role) {
   if (!Array.isArray(items)) {
@@ -161,59 +261,92 @@ function normalizeModules(items, role) {
 
   const registeredIds = new Set();
 
-  return items
-    .filter((item) => {
-      if (
-        !item ||
-        typeof item.id !== "string" ||
-        typeof item.name !== "string" ||
-        !item.id.trim() ||
-        !item.name.trim()
-      ) {
-        return false;
-      }
+  const normalizedModules = [];
 
-      if (registeredIds.has(item.id)) {
-        return false;
-      }
+  items.forEach((item) => {
+    // Validate the module structure.
 
-      if (!canAccessModule(item, role)) {
-        return false;
-      }
+    if (
+      !item ||
+      typeof item.id !== "string" ||
+      typeof item.name !== "string"
+    ) {
+      return;
+    }
 
-      registeredIds.add(item.id);
+    const id = item.id.trim();
 
-      return true;
-    })
-    .map((item) => ({
+    const name = item.name.trim();
+
+    if (!id || !name) {
+      return;
+    }
+
+    // Prevent duplicated module identifiers.
+
+    if (registeredIds.has(id)) {
+      return;
+    }
+
+    const normalizedItem = {
       ...item,
+      id,
+      name,
+    };
 
-      variant:
-        item.id === "dashboard" &&
-        role === "operator"
-          ? "operator"
-          : item.id === "dashboard" &&
-              role === "admin"
-            ? "admin"
-            : item.variant || "default",
-    }));
+    // Validate role-based access.
+
+    if (
+      !canAccessModule(
+        normalizedItem,
+        role
+      )
+    ) {
+      return;
+    }
+
+    registeredIds.add(id);
+
+    normalizedModules.push({
+      ...normalizedItem,
+
+      variant: getModuleVariant(
+        normalizedItem,
+        role
+      ),
+    });
+  });
+
+  return normalizedModules;
 }
 
+// =====================================================
+// NAVIGATION GROUP GENERATION
+// =====================================================
+
 function createNavigationGroups(modules) {
+  const moduleMap = new Map(
+    modules.map((item) => [
+      item.id,
+      item,
+    ])
+  );
+
   const groups = NAVIGATION_GROUPS.map(
     (group) => ({
       id: group.id,
+
       title: group.title,
 
       items: group.modules
         .map((moduleId) =>
-          modules.find(
-            (item) => item.id === moduleId
-          )
+          moduleMap.get(moduleId)
         )
         .filter(Boolean),
     })
   );
+
+  // Preserve compatibility with future modules.
 
   const additionalModules = modules.filter(
     (item) =>
@@ -228,8 +361,92 @@ function createNavigationGroups(modules) {
     });
   }
 
+  // Hide groups without authorized modules.
+
   return groups.filter(
     (group) => group.items.length > 0
+  );
+}
+
+// =====================================================
+// PROFILE ICON
+// =====================================================
+
+function ProfileIcon() {
+  return (
+    <svg
+      width="21"
+      height="21"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle
+        cx="12"
+        cy="8"
+        r="4"
+      />
+
+      <path
+        d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"
+      />
+    </svg>
+  );
+}
+
+// =====================================================
+// MODULE ICON COMPONENT
+// =====================================================
+
+function ModuleIcon({
+  item,
+  color,
+}) {
+  const defaultIcon =
+    Object.prototype.hasOwnProperty.call(
+      MODULE_ICONS,
+      item.id
+    )
+      ? MODULE_ICONS[item.id]
+      : "▦";
+
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        ...STYLES.icon,
+        color,
+      }}
+    >
+      {item.id === "profile" ? (
+        <ProfileIcon />
+      ) : (
+        item.icon || defaultIcon
+      )}
+    </span>
+  );
+}
+
+// =====================================================
+// ACTIVE MODULE INDICATOR
+// =====================================================
+
+function ActiveIndicator({
+  color,
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        ...STYLES.activeIndicator,
+        backgroundColor: color,
+      }}
+    />
   );
 }
 
@@ -241,19 +458,25 @@ function NavigationItem({
   item,
   active,
   disabled,
+  role,
   onChange,
 }) {
-  const isActive = active === item.id;
+  const isActive =
+    active === item.id;
 
   const color = getNavigationColor(
     item.variant
   );
 
+  const isDisabled =
+    disabled ||
+    typeof onChange !== "function";
+
   function handleClick() {
     if (
-      disabled ||
+      isDisabled ||
       isActive ||
-      typeof onChange !== "function"
+      !canAccessModule(item, role)
     ) {
       return;
     }
@@ -265,14 +488,19 @@ function NavigationItem({
     <button
       type="button"
       className={
-        isActive ? "is-active" : ""
+        isActive
+          ? "is-active"
+          : ""
       }
       aria-current={
-        isActive ? "page" : undefined
+        isActive
+          ? "page"
+          : undefined
       }
-      disabled={disabled}
+      disabled={isDisabled}
       title={item.name}
       onClick={handleClick}
+      data-module={item.id}
       style={{
         ...STYLES.button,
 
@@ -281,7 +509,7 @@ function NavigationItem({
           : "3px solid transparent",
 
         backgroundColor: isActive
-          ? "rgba(59, 130, 246, 0.18)"
+          ? getActiveBackground(role)
           : undefined,
 
         color: isActive
@@ -292,22 +520,21 @@ function NavigationItem({
           ? 600
           : 500,
 
-        cursor: disabled
+        cursor: isDisabled
           ? "not-allowed"
           : "pointer",
+
+        opacity: isDisabled
+          ? 0.65
+          : 1,
       }}
     >
       {/* Module icon */}
 
-      <span
-        aria-hidden="true"
-        style={{
-          ...STYLES.icon,
-          color,
-        }}
-      >
-        {item.icon || "▦"}
-      </span>
+      <ModuleIcon
+        item={item}
+        color={color}
+      />
 
       {/* Module label */}
 
@@ -318,12 +545,8 @@ function NavigationItem({
       {/* Active module indicator */}
 
       {isActive && (
-        <span
-          aria-hidden="true"
-          style={{
-            ...STYLES.activeIndicator,
-            backgroundColor: color,
-          }}
+        <ActiveIndicator
+          color={color}
         />
       )}
     </button>
@@ -338,17 +561,28 @@ function NavigationGroup({
   group,
   active,
   disabled,
+  role,
   onChange,
 }) {
   if (group.items.length === 0) {
     return null;
   }
 
+  const isAccountGroup =
+    group.id === "account";
+
   return (
     <div
       role="group"
       aria-label={group.title}
-      style={STYLES.group}
+      data-navigation-group={group.id}
+      style={{
+        ...STYLES.group,
+
+        ...(isAccountGroup
+          ? STYLES.accountGroup
+          : {}),
+      }}
     >
       {/* Group heading */}
 
@@ -356,7 +590,7 @@ function NavigationGroup({
         {group.title}
       </p>
 
-      {/* Navigation items */}
+      {/* Authorized navigation items */}
 
       {group.items.map((item) => (
         <NavigationItem
@@ -364,6 +598,7 @@ function NavigationGroup({
           item={item}
           active={active}
           disabled={disabled}
+          role={role}
           onChange={onChange}
         />
       ))}
@@ -398,19 +633,25 @@ export default function NavigationMenu({
   disabled = false,
   role = "guest",
 }) {
-  // Normalize modules and apply role permissions.
+  // Normalize modules and validate access.
 
   const visibleModules = normalizeModules(
     items,
     role
   );
 
-  // Organize modules into navigation groups.
+  // Organize authorized modules.
 
   const navigationGroups =
     createNavigationGroups(
       visibleModules
     );
+
+  // Validate the navigation callback.
+
+  const navigationDisabled =
+    disabled ||
+    typeof onChange !== "function";
 
   // ===================================================
   // NAVIGATION INTERFACE
@@ -420,17 +661,28 @@ export default function NavigationMenu({
     <nav
       className="pa-sidebar-nav"
       aria-label="Menú principal"
+      aria-disabled={
+        navigationDisabled
+          ? true
+          : undefined
+      }
+      data-role={role}
       style={STYLES.navigation}
     >
+      {/* Navigation groups */}
+
       {navigationGroups.map((group) => (
         <NavigationGroup
           key={group.id}
           group={group}
           active={active}
-          disabled={disabled}
+          disabled={navigationDisabled}
+          role={role}
           onChange={onChange}
         />
       ))}
+
+      {/* Empty navigation fallback */}
 
       {navigationGroups.length === 0 && (
         <EmptyNavigation />
