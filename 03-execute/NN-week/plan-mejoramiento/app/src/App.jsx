@@ -2,6 +2,8 @@
 
 import Login from "./components/Login";
 import PageHeader from "./components/layout/PageHeader";
+import NavigationMenu from "./components/navigation/NavigationMenu";
+
 import PlanCatalog from "./components/plans/PlanCatalog";
 import Engineers from "./components/engineers/Engineers";
 import Loans from "./components/loans/Loans";
@@ -122,13 +124,17 @@ const ROLE_NAMES = {
 };
 
 const TIME_ZONE = "America/Bogota";
+
 const REFRESH_INTERVAL = 30000;
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("es-CO", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: TIME_ZONE,
-});
+const DATE_FORMATTER = new Intl.DateTimeFormat(
+  "es-CO",
+  {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: TIME_ZONE,
+  }
+);
 
 const DATE_KEY_FORMATTER = new Intl.DateTimeFormat(
   "en-CA",
@@ -141,11 +147,79 @@ const DATE_KEY_FORMATTER = new Intl.DateTimeFormat(
 );
 
 // =====================================================
+// ROLE AND PERMISSION HELPERS
+// =====================================================
+
+function canOperateSystem(user) {
+  return (
+    user?.role === "admin" ||
+    user?.role === "operator"
+  );
+}
+
+function canAccessPage(item, user) {
+  if (!item) {
+    return false;
+  }
+
+  return (
+    !item.private ||
+    canOperateSystem(user)
+  );
+}
+
+function getRoleName(user) {
+  if (!user) {
+    return "Visitante";
+  }
+
+  return ROLE_NAMES[user.role] || "Usuario";
+}
+
+function getVisibleMenu(user) {
+  return MENU_ITEMS
+    .filter((item) =>
+      canAccessPage(item, user)
+    )
+    .map((item) => {
+      if (item.id !== "dashboard") {
+        return item;
+      }
+
+      if (user?.role === "admin") {
+        return {
+          ...item,
+          name: "Panel administrativo",
+          variant: "admin",
+          eyebrow: "Administración del sistema",
+          description:
+            "Supervisa el inventario documental, los préstamos, las devoluciones y los indicadores del sistema.",
+        };
+      }
+
+      if (user?.role === "operator") {
+        return {
+          ...item,
+          name: "Panel operativo",
+          variant: "operator",
+          eyebrow: "Centro de operaciones",
+          description:
+            "Gestiona los préstamos, las devoluciones y la disponibilidad de los documentos.",
+        };
+      }
+
+      return item;
+    });
+}
+
+// =====================================================
 // GENERAL DATA HELPERS
 // =====================================================
 
 function getRecords(value) {
-  return Array.isArray(value) ? value : [];
+  return Array.isArray(value)
+    ? value
+    : [];
 }
 
 function getNumber(value) {
@@ -177,7 +251,9 @@ function formatDate(value) {
 
   return timestamp === null
     ? "—"
-    : DATE_FORMATTER.format(new Date(timestamp));
+    : DATE_FORMATTER.format(
+        new Date(timestamp)
+      );
 }
 
 function getDateKey(value) {
@@ -187,9 +263,10 @@ function getDateKey(value) {
     return "";
   }
 
-  const parts = DATE_KEY_FORMATTER.formatToParts(
-    new Date(timestamp)
-  );
+  const parts =
+    DATE_KEY_FORMATTER.formatToParts(
+      new Date(timestamp)
+    );
 
   const year = parts.find(
     (part) => part.type === "year"
@@ -230,7 +307,9 @@ function getReturnDate(loan) {
 }
 
 function isOverdue(loan, currentTime) {
-  const dueDate = getTimestamp(loan.due_at);
+  const dueDate = getTimestamp(
+    loan.due_at
+  );
 
   return (
     !isReturned(loan) &&
@@ -239,12 +318,17 @@ function isOverdue(loan, currentTime) {
   );
 }
 
-function getLoanStatus(loan, currentTime) {
+function getLoanStatus(
+  loan,
+  currentTime
+) {
   if (isReturned(loan)) {
     return "Devuelto";
   }
 
-  if (getTimestamp(loan.due_at) === null) {
+  if (
+    getTimestamp(loan.due_at) === null
+  ) {
     return "Sin fecha verificable";
   }
 
@@ -260,7 +344,9 @@ function getReturnCompliance(loan) {
     getReturnDate(loan)
   );
 
-  const dueAt = getTimestamp(loan.due_at);
+  const dueAt = getTimestamp(
+    loan.due_at
+  );
 
   if (
     returnedAt === null ||
@@ -290,7 +376,10 @@ function getPlanTitle(loan) {
   );
 }
 
-function getEngineerName(loan, engineers) {
+function getEngineerName(
+  loan,
+  engineers
+) {
   return (
     loan.engineer?.full_name ||
     engineers.find(
@@ -306,7 +395,9 @@ function getEngineerName(loan, engineers) {
 // STATISTICAL INDICATOR HELPERS
 // =====================================================
 
-function getAvailabilityVariant(percentage) {
+function getAvailabilityVariant(
+  percentage
+) {
   if (
     percentage === null ||
     !Number.isFinite(percentage)
@@ -330,7 +421,7 @@ function getAvailabilityVariant(percentage) {
 // =====================================================
 
 async function loadApplicationData(
-  authenticated,
+  canOperate,
   signal
 ) {
   const options = { signal };
@@ -342,30 +433,50 @@ async function loadApplicationData(
     engineers,
     loans,
   ] = await Promise.all([
-    fetchCollection("/plans", options),
+    fetchCollection(
+      "/plans",
+      options
+    ),
 
-    apiRequest("/categories", options),
+    apiRequest(
+      "/categories",
+      options
+    ),
 
     apiRequest(
       "/reports/most-requested-plans?limit=10",
       options
     ),
 
-    authenticated
-      ? fetchCollection("/engineers", options)
+    canOperate
+      ? fetchCollection(
+          "/engineers",
+          options
+        )
       : Promise.resolve([]),
 
-    authenticated
-      ? fetchCollection("/loans", options)
+    canOperate
+      ? fetchCollection(
+          "/loans",
+          options
+        )
       : Promise.resolve([]),
   ]);
 
   return {
     plans: getRecords(plans),
-    categories: getRecords(categoriesResult?.data),
+
+    categories: getRecords(
+      categoriesResult?.data
+    ),
+
     engineers: getRecords(engineers),
+
     loans: getRecords(loans),
-    report: getRecords(reportResult?.data),
+
+    report: getRecords(
+      reportResult?.data
+    ),
   };
 }
 
@@ -406,44 +517,56 @@ function SectionHeader({
 }
 
 // =====================================================
+// STATUS INDICATOR CONFIGURATION
+// =====================================================
+
+const STATUS_COLORS = {
+  Devuelto: {
+    color: "#15803d",
+    background: "#dcfce7",
+  },
+
+  "A tiempo": {
+    color: "#15803d",
+    background: "#dcfce7",
+  },
+
+  Activo: {
+    color: "#0369a1",
+    background: "#e0f2fe",
+  },
+
+  Vencido: {
+    color: "#b91c1c",
+    background: "#fee2e2",
+  },
+
+  "Fuera de plazo": {
+    color: "#b91c1c",
+    background: "#fee2e2",
+  },
+};
+
+const DEFAULT_STATUS_COLOR = {
+  color: "#b45309",
+  background: "#fef3c7",
+};
+
+// =====================================================
 // REUSABLE STATUS INDICATOR
 // =====================================================
 
 function StatusIndicator({ status }) {
-  const colors = {
-    Devuelto: {
-      color: "#15803d",
-      background: "#dcfce7",
-    },
-    "A tiempo": {
-      color: "#15803d",
-      background: "#dcfce7",
-    },
-    Activo: {
-      color: "#0369a1",
-      background: "#e0f2fe",
-    },
-    Vencido: {
-      color: "#b91c1c",
-      background: "#fee2e2",
-    },
-    "Fuera de plazo": {
-      color: "#b91c1c",
-      background: "#fee2e2",
-    },
-  };
-
-  const selectedColor = colors[status] || {
-    color: "#b45309",
-    background: "#fef3c7",
-  };
+  const selectedColor =
+    STATUS_COLORS[status] ||
+    DEFAULT_STATUS_COLOR;
 
   return (
     <span
-      className="pa-catalog__status"
       style={{
         color: selectedColor.color,
-        backgroundColor: selectedColor.background,
+        backgroundColor:
+          selectedColor.background,
         padding: "6px 10px",
         borderRadius: "20px",
         fontSize: "12px",
@@ -459,7 +582,8 @@ function StatusIndicator({ status }) {
           width: "7px",
           height: "7px",
           borderRadius: "50%",
-          backgroundColor: selectedColor.color,
+          backgroundColor:
+            selectedColor.color,
           flexShrink: 0,
         }}
       />
@@ -555,7 +679,8 @@ function RecentLoans({
   const recentLoans = [...loans]
     .sort(
       (first, second) =>
-        Number(second.id) - Number(first.id)
+        Number(second.id) -
+        Number(first.id)
     )
     .slice(0, 5);
 
@@ -582,11 +707,15 @@ function RecentLoans({
         renderRow={(loan) => (
           <tr key={loan.id}>
             <td>
-              <strong>#{loan.id}</strong>
+              <strong>
+                #{loan.id}
+              </strong>
             </td>
 
             <td>
-              <PlanInformation loan={loan} />
+              <PlanInformation
+                loan={loan}
+              />
             </td>
 
             <td>
@@ -597,7 +726,9 @@ function RecentLoans({
             </td>
 
             <td>
-              {formatDate(loan.due_at)}
+              {formatDate(
+                loan.due_at
+              )}
             </td>
 
             <td>
@@ -663,10 +794,14 @@ function RecentReturns({
         emptyMessage="No hay devoluciones registradas."
         renderRow={(loan) => (
           <tr key={loan.id}>
-            <td>#{loan.id}</td>
+            <td>
+              #{loan.id}
+            </td>
 
             <td>
-              <PlanInformation loan={loan} />
+              <PlanInformation
+                loan={loan}
+              />
             </td>
 
             <td>
@@ -697,6 +832,59 @@ function RecentReturns({
 }
 
 // =====================================================
+// QUICK ACTIONS CONFIGURATION
+// =====================================================
+
+const OPERATIONAL_ACTIONS = [
+  {
+    id: "loans",
+    title: "Gestionar préstamos",
+    description:
+      "Controla las entregas y los vencimientos.",
+    icon: "⇄",
+    color: "#b45309",
+    background: "#fef3c7",
+  },
+  {
+    id: "returns",
+    title: "Gestionar devoluciones",
+    description:
+      "Registra la recepción de documentos.",
+    icon: "↶",
+    color: "#15803d",
+    background: "#dcfce7",
+  },
+  {
+    id: "engineers",
+    title: "Gestionar ingenieros",
+    description:
+      "Consulta y administra los registros.",
+    icon: "♙",
+    color: "#0f766e",
+    background: "#ccfbf1",
+  },
+  {
+    id: "reports",
+    title: "Consultar reportes",
+    description:
+      "Analiza los indicadores del sistema.",
+    icon: "▥",
+    color: "#0369a1",
+    background: "#e0f2fe",
+  },
+];
+
+const INVENTORY_ACTION = {
+  id: "catalog",
+  title: "Administrar inventario",
+  description:
+    "Gestiona los planos y sus existencias.",
+  icon: "▤",
+  color: "#2563eb",
+  background: "#dbeafe",
+};
+
+// =====================================================
 // QUICK ACTIONS COMPONENT
 // =====================================================
 
@@ -704,56 +892,12 @@ function QuickActions({
   canManagePlans,
   onNavigate,
 }) {
-  const actions = [
-    {
-      id: "loans",
-      title: "Gestionar préstamos",
-      description:
-        "Controla las entregas y los vencimientos.",
-      icon: "⇄",
-      color: "#b45309",
-      background: "#fef3c7",
-    },
-    {
-      id: "returns",
-      title: "Gestionar devoluciones",
-      description:
-        "Registra la recepción de documentos.",
-      icon: "↶",
-      color: "#15803d",
-      background: "#dcfce7",
-    },
-    {
-      id: "engineers",
-      title: "Gestionar ingenieros",
-      description:
-        "Consulta y administra los registros.",
-      icon: "♙",
-      color: "#0f766e",
-      background: "#ccfbf1",
-    },
-    {
-      id: "reports",
-      title: "Consultar reportes",
-      description:
-        "Analiza los indicadores del sistema.",
-      icon: "▥",
-      color: "#0369a1",
-      background: "#e0f2fe",
-    },
-  ];
-
-  if (canManagePlans) {
-    actions.push({
-      id: "catalog",
-      title: "Administrar inventario",
-      description:
-        "Gestiona los planos y sus existencias.",
-      icon: "▤",
-      color: "#2563eb",
-      background: "#dbeafe",
-    });
-  }
+  const actions = canManagePlans
+    ? [
+        ...OPERATIONAL_ACTIONS,
+        INVENTORY_ACTION,
+      ]
+    : OPERATIONAL_ACTIONS;
 
   return (
     <section className="pa-panel">
@@ -772,7 +916,8 @@ function QuickActions({
               onNavigate(action.id)
             }
             style={{
-              borderTop: `3px solid ${action.color}`,
+              borderTop:
+                `3px solid ${action.color}`,
               textAlign: "left",
               cursor: "pointer",
               minHeight: "110px",
@@ -811,15 +956,21 @@ function QuickActions({
 
 function OperationalAlert({
   overdueCount,
+  unknownCount,
   onNavigate,
 }) {
-  if (overdueCount === 0) {
+  if (
+    overdueCount === 0 &&
+    unknownCount === 0
+  ) {
     return (
       <section
         className="pa-panel"
         style={{
-          borderLeft: "4px solid #15803d",
-          backgroundColor: "#f0fdf4",
+          borderLeft:
+            "4px solid #15803d",
+          backgroundColor:
+            "#f0fdf4",
         }}
       >
         <h2
@@ -838,29 +989,47 @@ function OperationalAlert({
     );
   }
 
+  const hasOverdue =
+    overdueCount > 0;
+
+  const color = hasOverdue
+    ? "#b91c1c"
+    : "#b45309";
+
   return (
     <section
       className="pa-panel pa-operator-alert"
       role="status"
       style={{
-        borderLeft: "4px solid #b91c1c",
-        backgroundColor: "#fef2f2",
+        borderLeft:
+          `4px solid ${color}`,
+        backgroundColor: hasOverdue
+          ? "#fef2f2"
+          : "#fffbeb",
       }}
     >
-      <h2
-        style={{
-          color: "#b91c1c",
-        }}
-      >
+      <h2 style={{ color }}>
         Préstamos que requieren atención
       </h2>
 
-      <p>
-        Hay{" "}
-        <strong>{overdueCount}</strong>{" "}
-        préstamos vencidos pendientes
-        de devolución.
-      </p>
+      {hasOverdue && (
+        <p>
+          Hay{" "}
+          <strong>
+            {overdueCount}
+          </strong>{" "}
+          préstamos vencidos pendientes
+          de devolución.
+        </p>
+      )}
+
+      {unknownCount > 0 && (
+        <p>
+          Hay {unknownCount} préstamos
+          pendientes cuya fecha de vencimiento
+          no se pudo verificar.
+        </p>
+      )}
 
       <button
         type="button"
@@ -869,8 +1038,8 @@ function OperationalAlert({
           onNavigate("returns")
         }
         style={{
-          backgroundColor: "#b91c1c",
-          borderColor: "#b91c1c",
+          backgroundColor: color,
+          borderColor: color,
           color: "#ffffff",
         }}
       >
@@ -926,26 +1095,29 @@ function Dashboard({
 
   const totalUnits = activePlans.reduce(
     (total, plan) =>
-      total + getNumber(plan.total_units),
+      total +
+      getNumber(plan.total_units),
     0
   );
 
   const availableUnits = activePlans.reduce(
     (total, plan) =>
-      total + getNumber(plan.available_units),
+      total +
+      getNumber(plan.available_units),
     0
   );
 
-  const unavailableUnits = activePlans.reduce(
-    (total, plan) =>
-      total +
-      Math.max(
-        0,
-        getNumber(plan.total_units) -
-          getNumber(plan.available_units)
-      ),
-    0
-  );
+  const unavailableUnits =
+    activePlans.reduce(
+      (total, plan) =>
+        total +
+        Math.max(
+          0,
+          getNumber(plan.total_units) -
+            getNumber(plan.available_units)
+        ),
+      0
+    );
 
   const availabilityPercentage =
     totalUnits > 0
@@ -967,29 +1139,46 @@ function Dashboard({
 
   const overdueLoans = activeLoans.filter(
     (loan) =>
-      isOverdue(loan, currentTime)
+      isOverdue(
+        loan,
+        currentTime
+      )
   );
+
+  const unknownDueDates =
+    activeLoans.filter(
+      (loan) =>
+        getTimestamp(
+          loan.due_at
+        ) === null
+    );
 
   const returnedLoans = loans.filter(
     isReturned
   );
 
   const activeEngineers = engineers.filter(
-    (engineer) => engineer.is_active
+    (engineer) =>
+      engineer.is_active
   );
 
-  const today = getDateKey(currentTime);
-
-  const todayReturns = returnedLoans.filter(
-    (loan) =>
-      getDateKey(
-        getReturnDate(loan)
-      ) === today
+  const today = getDateKey(
+    currentTime
   );
+
+  const todayReturns =
+    returnedLoans.filter(
+      (loan) =>
+        getDateKey(
+          getReturnDate(loan)
+        ) === today
+    );
 
   const todayLoans = loans.filter(
     (loan) =>
-      getDateKey(loan.loaned_at) === today
+      getDateKey(
+        loan.loaned_at
+      ) === today
   );
 
   // ===================================================
@@ -1000,7 +1189,8 @@ function Dashboard({
     {
       title: "Planos registrados",
       value: activePlans.length,
-      description: "Referencias activas",
+      description:
+        "Referencias activas",
       icon: "▤",
       variant: "info",
     },
@@ -1085,12 +1275,16 @@ function Dashboard({
       description:
         overdueLoans.length > 0
           ? "Requieren atención inmediata"
-          : "No hay préstamos vencidos",
+          : unknownDueDates.length > 0
+            ? "Existen fechas sin verificar"
+            : "No hay préstamos vencidos",
       icon: "!",
       variant:
         overdueLoans.length > 0
           ? "danger"
-          : "success",
+          : unknownDueDates.length > 0
+            ? "warning"
+            : "success",
     },
     {
       title: "Devoluciones",
@@ -1212,7 +1406,7 @@ function Dashboard({
 
       {/* Private operational indicators */}
 
-      {user && (
+      {canOperate && (
         <>
           <SectionHeader
             title="Resumen operativo"
@@ -1240,33 +1434,30 @@ function Dashboard({
               )
             )}
           </section>
-        </>
-      )}
 
-      {/* Operational alerts */}
+          {/* Operational alerts */}
 
-      {canOperate && (
-        <OperationalAlert
-          overdueCount={
-            overdueLoans.length
-          }
-          onNavigate={onNavigate}
-        />
-      )}
+          <OperationalAlert
+            overdueCount={
+              overdueLoans.length
+            }
+            unknownCount={
+              unknownDueDates.length
+            }
+            onNavigate={onNavigate}
+          />
 
-      {/* Quick actions */}
+          {/* Quick actions */}
 
-      {canOperate && (
-        <QuickActions
-          canManagePlans={canManagePlans}
-          onNavigate={onNavigate}
-        />
-      )}
+          <QuickActions
+            canManagePlans={
+              canManagePlans
+            }
+            onNavigate={onNavigate}
+          />
 
-      {/* Recent operational activity */}
+          {/* Recent operational activity */}
 
-      {user && (
-        <>
           <RecentLoans
             loans={loans}
             engineers={engineers}
@@ -1322,7 +1513,9 @@ function Categories({
     <section className="pa-panel">
       <div className="pa-catalog__heading">
         <div>
-          <h2>Categorías registradas</h2>
+          <h2>
+            Categorías registradas
+          </h2>
 
           <p>
             Clasificación de los documentos
@@ -1337,18 +1530,21 @@ function Categories({
 
       <div className="pa-category-grid">
         {categories.map((category) => {
-          const categoryPlans = plans.filter(
-            (plan) =>
-              plan.is_active &&
-              String(plan.category_id) ===
-                String(category.id)
-          );
+          const categoryPlans =
+            plans.filter(
+              (plan) =>
+                plan.is_active &&
+                String(plan.category_id) ===
+                  String(category.id)
+            );
 
           const totalUnits =
             categoryPlans.reduce(
               (total, plan) =>
                 total +
-                getNumber(plan.total_units),
+                getNumber(
+                  plan.total_units
+                ),
               0
             );
 
@@ -1454,9 +1650,10 @@ function PlanForm({
   onCancel,
   onCreated,
 }) {
-  const [form, setForm] = useState({
-    ...EMPTY_PLAN,
-  });
+  const [form, setForm] =
+    useState({
+      ...EMPTY_PLAN,
+    });
 
   const [saving, setSaving] =
     useState(false);
@@ -1469,7 +1666,8 @@ function PlanForm({
   // ===================================================
 
   function handleChange(event) {
-    const { name, value } = event.target;
+    const { name, value } =
+      event.target;
 
     setForm((current) => ({
       ...current,
@@ -1511,7 +1709,10 @@ function PlanForm({
 
       // Required field validation.
 
-      if (!payload.code || !payload.title) {
+      if (
+        !payload.code ||
+        !payload.title
+      ) {
         throw new Error(
           "El código y el nombre son obligatorios."
         );
@@ -1569,7 +1770,9 @@ function PlanForm({
         "/plans",
         {
           method: "POST",
-          body: JSON.stringify(payload),
+          body: JSON.stringify(
+            payload
+          ),
         }
       );
 
@@ -1579,7 +1782,9 @@ function PlanForm({
         );
       }
 
-      await onCreated(result.data);
+      await onCreated(
+        result.data
+      );
     } catch (err) {
       setError(
         err?.message ||
@@ -1600,7 +1805,9 @@ function PlanForm({
       aria-busy={saving}
     >
       <div className="pa-form-heading">
-        <h2>Registrar nuevo plano</h2>
+        <h2>
+          Registrar nuevo plano
+        </h2>
 
         <p>
           Completa la información del
@@ -1746,15 +1953,20 @@ function PlanForm({
 
 // =====================================================
 // SIDEBAR COMPONENT
+// REUSABLE NAVIGATION MENU INTEGRATION
 // =====================================================
 
 function Sidebar({
   menu,
   currentPage,
   roleName,
+  role,
   disabled,
   onNavigate,
 }) {
+  const isOperator =
+    role === "operator";
+
   return (
     <aside className="pa-sidebar">
       {/* Application brand */}
@@ -1763,6 +1975,11 @@ function Sidebar({
         <div
           className="pa-brand-icon"
           aria-hidden="true"
+          style={{
+            backgroundColor: isOperator
+              ? "#0f766e"
+              : "#2563eb",
+          }}
         >
           ▤
         </div>
@@ -1778,45 +1995,15 @@ function Sidebar({
         </div>
       </div>
 
-      {/* Navigation heading */}
+      {/* Reusable role-based navigation */}
 
-      <p className="pa-sidebar-label">
-        MENÚ PRINCIPAL
-      </p>
-
-      {/* Navigation menu */}
-
-      <nav
-        className="pa-sidebar-nav"
-        aria-label="Menú principal"
-      >
-        {menu.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={
-              currentPage.id === item.id
-                ? "is-active"
-                : ""
-            }
-            aria-current={
-              currentPage.id === item.id
-                ? "page"
-                : undefined
-            }
-            onClick={() =>
-              onNavigate(item.id)
-            }
-            disabled={disabled}
-          >
-            <span aria-hidden="true">
-              {item.icon}
-            </span>
-
-            {item.name}
-          </button>
-        ))}
-      </nav>
+      <NavigationMenu
+        items={menu}
+        active={currentPage.id}
+        onChange={onNavigate}
+        disabled={disabled}
+        role={role}
+      />
 
       {/* Current role information */}
 
@@ -1859,14 +2046,15 @@ function AccountActions({
     ? "#ccfbf1"
     : "#dbeafe";
 
-  const initial = String(
-    user?.name ||
-      user?.email ||
-      "U"
-  )
-    .trim()
-    .charAt(0)
-    .toUpperCase() || "U";
+  const initial =
+    String(
+      user?.name ||
+        user?.email ||
+        "U"
+    )
+      .trim()
+      .charAt(0)
+      .toUpperCase() || "U";
 
   return (
     <div
@@ -1971,7 +2159,8 @@ function AccountActions({
               gap: "6px",
               padding: "8px 12px",
               borderRadius: "20px",
-              backgroundColor: "#f1f5f9",
+              backgroundColor:
+                "#f1f5f9",
               color: "#475569",
               fontSize: "12px",
               fontWeight: 600,
@@ -1983,7 +2172,8 @@ function AccountActions({
                 width: "7px",
                 height: "7px",
                 borderRadius: "50%",
-                backgroundColor: "#64748b",
+                backgroundColor:
+                  "#64748b",
               }}
             />
 
@@ -2007,7 +2197,7 @@ function AccountActions({
 
 // =====================================================
 // TOPBAR COMPONENT
-// PAGE HEADER INTEGRATION
+// REUSABLE PAGE HEADER INTEGRATION
 // =====================================================
 
 function Topbar({
@@ -2018,62 +2208,6 @@ function Topbar({
   onLogin,
   onLogout,
 }) {
-  const isDashboard =
-    currentPage.id === "dashboard";
-
-  const isAdmin =
-    user?.role === "admin";
-
-  const isOperator =
-    user?.role === "operator";
-
-  let variant =
-    currentPage.variant || "default";
-
-  let eyebrow =
-    currentPage.eyebrow ||
-    "Plans Archive";
-
-  let description =
-    currentPage.description ||
-    "Gestión y control de planos de ingeniería.";
-
-  // Administrative dashboard.
-
-  if (isDashboard && isAdmin) {
-    variant = "admin";
-
-    eyebrow =
-      "Administración del sistema";
-
-    description =
-      "Supervisa el inventario documental, los préstamos, las devoluciones y los indicadores del sistema.";
-  }
-
-  // Operator dashboard.
-
-  if (isDashboard && isOperator) {
-    variant = "operator";
-
-    eyebrow =
-      "Centro de operaciones";
-
-    description =
-      "Gestiona los préstamos, las devoluciones y la disponibilidad de los documentos.";
-  }
-
-  // Public dashboard.
-
-  if (isDashboard && !user) {
-    variant = "default";
-
-    eyebrow =
-      "Consulta pública";
-
-    description =
-      "Explora el catálogo de planos de ingeniería y consulta su disponibilidad.";
-  }
-
   return (
     <div
       className="pa-topbar"
@@ -2081,7 +2215,8 @@ function Topbar({
         display: "block",
         width: "100%",
         padding: "24px 24px 0",
-        backgroundColor: "transparent",
+        backgroundColor:
+          "transparent",
         border: "none",
         boxShadow: "none",
         boxSizing: "border-box",
@@ -2090,10 +2225,17 @@ function Topbar({
     >
       <PageHeader
         title={currentPage.name}
-        subtitle={description}
-        eyebrow={eyebrow}
+        subtitle={
+          currentPage.description
+        }
+        eyebrow={
+          currentPage.eyebrow
+        }
         icon={currentPage.icon}
-        variant={variant}
+        variant={
+          currentPage.variant ||
+          "default"
+        }
         headingLevel={1}
         actions={
           <AccountActions
@@ -2110,7 +2252,7 @@ function Topbar({
 }
 
 // =====================================================
-// APPLICATION ERROR STATE
+// APPLICATION ERROR COMPONENT
 // =====================================================
 
 function ApplicationError({
@@ -2216,12 +2358,10 @@ export default function App() {
     isAdmin;
 
   const canOperate =
-    isAdmin || isOperator;
+    canOperateSystem(user);
 
-  const roleName = user
-    ? ROLE_NAMES[user.role] ||
-      "Usuario"
-    : "Visitante";
+  const roleName =
+    getRoleName(user);
 
   // ===================================================
   // RESTORE AUTHENTICATION SESSION
@@ -2237,7 +2377,9 @@ export default function App() {
     getCurrentUser()
       .then((authenticatedUser) => {
         if (active) {
-          setUser(authenticatedUser);
+          setUser(
+            authenticatedUser
+          );
         }
       })
       .catch(() => {
@@ -2248,7 +2390,9 @@ export default function App() {
       })
       .finally(() => {
         if (active) {
-          setRestoringSession(false);
+          setRestoringSession(
+            false
+          );
         }
       });
 
@@ -2273,7 +2417,7 @@ export default function App() {
       getToken();
 
     loadApplicationData(
-      authenticated,
+      canOperate,
       controller.signal
     )
       .then((result) => {
@@ -2294,9 +2438,12 @@ export default function App() {
           return;
         }
 
-        // Expired or invalid authentication.
+        // Handle expired authentication.
 
-        if (err.status === 401) {
+        if (
+          err?.status === 401 &&
+          currentToken
+        ) {
           clearToken();
 
           setUser(null);
@@ -2334,6 +2481,7 @@ export default function App() {
     };
   }, [
     authenticated,
+    canOperate,
     restoringSession,
     revision,
   ]);
@@ -2351,10 +2499,12 @@ export default function App() {
     try {
       const result =
         await loadApplicationData(
-          authenticated
+          canOperate
         );
 
-      if (currentToken !== getToken()) {
+      if (
+        currentToken !== getToken()
+      ) {
         throw new Error(
           "La sesión cambió durante la actualización."
         );
@@ -2365,13 +2515,18 @@ export default function App() {
 
       return result;
     } catch (err) {
-      if (currentToken === getToken()) {
+      if (
+        currentToken === getToken()
+      ) {
         setError(
           err?.message ||
             "No fue posible actualizar la información."
         );
 
-        if (err.status === 401) {
+        if (
+          err?.status === 401 &&
+          currentToken
+        ) {
           clearToken();
 
           setUser(null);
@@ -2407,9 +2562,11 @@ export default function App() {
   // ===================================================
 
   function navigate(nextPage) {
-    const destination = MENU_ITEMS.find(
-      (item) => item.id === nextPage
-    );
+    const destination =
+      MENU_ITEMS.find(
+        (item) =>
+          item.id === nextPage
+      );
 
     if (
       !destination ||
@@ -2418,11 +2575,22 @@ export default function App() {
       return;
     }
 
+    // Validate private navigation.
+
     if (
-      destination.private &&
-      !user
+      !canAccessPage(
+        destination,
+        user
+      )
     ) {
-      setShowLogin(true);
+      if (!user) {
+        setShowLogin(true);
+      } else {
+        setError(
+          "No tienes permisos para acceder a este módulo."
+        );
+      }
+
       return;
     }
 
@@ -2508,34 +2676,16 @@ export default function App() {
   }
 
   // ===================================================
-  // ROLE-BASED NAVIGATION
+  // DERIVED NAVIGATION DATA
   // ===================================================
 
-  const visibleMenu = MENU_ITEMS
-    .filter(
-      (item) =>
-        !item.private ||
-        authenticated
-    )
-    .map((item) => {
-      if (item.id !== "dashboard") {
-        return item;
-      }
-
-      return {
-        ...item,
-
-        name: isAdmin
-          ? "Panel administrativo"
-          : isOperator
-            ? "Panel operativo"
-            : "Panel principal",
-      };
-    });
+  const visibleMenu =
+    getVisibleMenu(user);
 
   const currentPage =
     visibleMenu.find(
-      (item) => item.id === page
+      (item) =>
+        item.id === page
     ) || visibleMenu[0];
 
   // ===================================================
@@ -2580,12 +2730,13 @@ export default function App() {
 
   return (
     <div className="pa-app">
-      {/* Sidebar navigation */}
+      {/* Reusable sidebar navigation */}
 
       <Sidebar
         menu={visibleMenu}
         currentPage={currentPage}
         roleName={roleName}
+        role={user?.role}
         disabled={loggingOut}
         onNavigate={navigate}
       />
@@ -2756,7 +2907,7 @@ export default function App() {
 
               {currentPage.id ===
                 "engineers" &&
-                authenticated && (
+                canOperate && (
                   <Engineers
                     engineers={
                       data.engineers
@@ -2774,7 +2925,7 @@ export default function App() {
 
               {currentPage.id ===
                 "loans" &&
-                authenticated && (
+                canOperate && (
                   <Loans
                     plans={data.plans}
                     engineers={
@@ -2794,7 +2945,7 @@ export default function App() {
 
               {currentPage.id ===
                 "returns" &&
-                authenticated && (
+                canOperate && (
                   <Returns
                     loans={data.loans}
                     engineers={
@@ -2809,7 +2960,7 @@ export default function App() {
                   />
                 )}
 
-              {/* Reports and analytics module */}
+              {/* Reports and analytics */}
 
               {currentPage.id ===
                 "reports" && (
@@ -2820,17 +2971,17 @@ export default function App() {
                     data.categories
                   }
                   engineers={
-                    authenticated
+                    canOperate
                       ? data.engineers
                       : []
                   }
                   loans={
-                    authenticated
+                    canOperate
                       ? data.loans
                       : []
                   }
                   authenticated={
-                    authenticated
+                    canOperate
                   }
                   onRefresh={
                     refreshData
