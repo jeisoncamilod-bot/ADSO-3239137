@@ -1,52 +1,33 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import StatCard from "../ui/StatCard";
+import SearchInput from "../search/SearchInput";
+import ErrorMessage from "../ui/ErrorMessage";
+
+import {
+  getTimestamp,
+  getDateKey,
+  formatDateTime,
+  formatLongDate,
+  isOverdue as isDeadlineOverdue,
+  isUpcomingDeadline,
+  getDelayDays as calculateDelayDays,
+  getRemainingHours as calculateRemainingHours,
+  getReturnCompliance as calculateReturnCompliance,
+} from "../../utils/dates";
 
 // =====================================================
-// PLANS ARCHIVE
 // OPERATOR DASHBOARD CONFIGURATION
 // =====================================================
 
-const TIME_ZONE = "America/Bogota";
 const REFRESH_INTERVAL = 30000;
 const MAX_ACTIVE_LOANS = 3;
 const RECENT_RECORDS_LIMIT = 5;
-const DAY_IN_MILLISECONDS = 86400000;
-const HOUR_IN_MILLISECONDS = 3600000;
+const UPCOMING_DEADLINE_HOURS = 48;
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("es-CO", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: TIME_ZONE,
+const NUMBER_FORMATTER = new Intl.NumberFormat("es-CO", {
+  maximumFractionDigits: 1,
 });
-
-const CURRENT_DATE_FORMATTER = new Intl.DateTimeFormat(
-  "es-CO",
-  {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: TIME_ZONE,
-  }
-);
-
-const DATE_KEY_FORMATTER = new Intl.DateTimeFormat(
-  "en-CA",
-  {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone: TIME_ZONE,
-  }
-);
-
-const NUMBER_FORMATTER = new Intl.NumberFormat(
-  "es-CO",
-  {
-    maximumFractionDigits: 1,
-  }
-);
 
 const SEMANTIC_COLORS = {
   success: "#15803d",
@@ -57,47 +38,66 @@ const SEMANTIC_COLORS = {
   operator: "#0f766e",
 };
 
+const STATUS_COLORS = {
+  success: "#dcfce7",
+  warning: "#fef3c7",
+  danger: "#fee2e2",
+  info: "#e0f2fe",
+  neutral: "#f1f5f9",
+  operator: "#ccfbf1",
+};
+
 const QUICK_ACTIONS = [
   {
     id: "loans",
     icon: "⇄",
     title: "Gestionar préstamos",
-    description:
-      "Gestiona la entrega de planos a los ingenieros.",
+    description: "Registra y consulta las entregas de planos.",
     variant: "info",
   },
   {
     id: "returns",
     icon: "↶",
     title: "Gestionar devoluciones",
-    description:
-      "Recibe los planos y actualiza su disponibilidad.",
+    description: "Registra la recepción de documentos.",
     variant: "success",
   },
   {
     id: "engineers",
     icon: "♙",
     title: "Gestionar ingenieros",
-    description:
-      "Consulta y actualiza los registros de ingenieros.",
+    description: "Administra los registros de ingenieros.",
     variant: "operator",
   },
   {
     id: "catalog",
     icon: "▤",
     title: "Consultar inventario",
-    description:
-      "Verifica los planos disponibles para préstamo.",
+    description: "Verifica la disponibilidad documental.",
     variant: "info",
   },
   {
     id: "reports",
     icon: "▥",
     title: "Consultar reportes",
-    description:
-      "Revisa los indicadores de gestión operativa.",
+    description: "Analiza los indicadores operativos.",
     variant: "neutral",
   },
+  {
+    id: "profile",
+    icon: "♙",
+    title: "Mi perfil",
+    description: "Consulta tu cuenta y permisos de acceso.",
+    variant: "operator",
+  },
+];
+
+const BUSINESS_RULES = [
+  `Cada ingeniero puede tener un máximo de ${MAX_ACTIVE_LOANS} préstamos pendientes.`,
+  "Los préstamos vencidos impiden registrar nuevos préstamos para el ingeniero afectado.",
+  "Solo pueden prestarse planos activos con unidades disponibles.",
+  "Las devoluciones deben registrarse para actualizar el inventario.",
+  "La administración del inventario corresponde al administrador.",
 ];
 
 // =====================================================
@@ -116,6 +116,10 @@ function getNumber(value) {
     : 0;
 }
 
+function formatNumber(value) {
+  return NUMBER_FORMATTER.format(getNumber(value));
+}
+
 function normalizeText(value) {
   return String(value ?? "")
     .normalize("NFD")
@@ -124,60 +128,16 @@ function normalizeText(value) {
     .trim();
 }
 
-function getTimestamp(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    value === ""
-  ) {
-    return null;
-  }
-
-  const timestamp = new Date(value).getTime();
-
-  return Number.isFinite(timestamp)
-    ? timestamp
-    : null;
+function isActiveRecord(record) {
+  return (
+    record?.is_active === true ||
+    record?.is_active === 1 ||
+    record?.is_active === "1"
+  );
 }
 
 function formatDate(value) {
-  const timestamp = getTimestamp(value);
-
-  return timestamp === null
-    ? "—"
-    : DATE_FORMATTER.format(new Date(timestamp));
-}
-
-function getDateKey(value) {
-  const timestamp = getTimestamp(value);
-
-  if (timestamp === null) {
-    return "";
-  }
-
-  const parts = DATE_KEY_FORMATTER.formatToParts(
-    new Date(timestamp)
-  );
-
-  const year = parts.find(
-    (part) => part.type === "year"
-  )?.value;
-
-  const month = parts.find(
-    (part) => part.type === "month"
-  )?.value;
-
-  const day = parts.find(
-    (part) => part.type === "day"
-  )?.value;
-
-  return `${year}-${month}-${day}`;
-}
-
-function formatCurrentDate(currentTime) {
-  return CURRENT_DATE_FORMATTER.format(
-    new Date(currentTime)
-  );
+  return formatDateTime(value, "—");
 }
 
 function getPercentageVariant(percentage) {
@@ -205,74 +165,68 @@ function getPercentageVariant(percentage) {
 
 function isReturned(loan) {
   return Boolean(
-    loan.loan_return ||
-      loan.loanReturn ||
-      loan.returned_at ||
-      loan.return
+    loan?.loan_return ||
+    loan?.loanReturn ||
+    loan?.returned_at ||
+    loan?.return
   );
 }
 
 function getReturnDate(loan) {
   return (
-    loan.loan_return?.returned_at ||
-    loan.loanReturn?.returned_at ||
-    loan.returned_at ||
-    loan.return?.returned_at ||
+    loan?.loan_return?.returned_at ||
+    loan?.loanReturn?.returned_at ||
+    loan?.returned_at ||
+    loan?.return?.returned_at ||
     null
   );
 }
 
-function isOverdue(loan, currentTime) {
-  const dueDate = getTimestamp(loan.due_at);
-
+function hasUnknownDeadline(loan) {
   return (
     !isReturned(loan) &&
-    dueDate !== null &&
-    dueDate < currentTime
+    getTimestamp(loan.due_at) === null
+  );
+}
+
+function isOverdue(loan, currentTime) {
+  return (
+    !isReturned(loan) &&
+    isDeadlineOverdue(
+      loan.due_at,
+      currentTime
+    )
   );
 }
 
 function isUpcoming(loan, currentTime) {
-  const dueDate = getTimestamp(loan.due_at);
-
   return (
     !isReturned(loan) &&
-    dueDate !== null &&
-    dueDate >= currentTime &&
-    dueDate <=
-      currentTime + 2 * DAY_IN_MILLISECONDS
+    isUpcomingDeadline(
+      loan.due_at,
+      UPCOMING_DEADLINE_HOURS,
+      currentTime
+    )
   );
 }
 
 function getDelayDays(loan, currentTime) {
-  const dueDate = getTimestamp(loan.due_at);
-
-  if (
-    dueDate === null ||
-    !isOverdue(loan, currentTime)
-  ) {
+  if (!isOverdue(loan, currentTime)) {
     return 0;
   }
 
-  return Math.ceil(
-    (currentTime - dueDate) /
-      DAY_IN_MILLISECONDS
+  return (
+    calculateDelayDays(
+      loan.due_at,
+      currentTime
+    ) ?? 0
   );
 }
 
 function getRemainingHours(loan, currentTime) {
-  const dueDate = getTimestamp(loan.due_at);
-
-  if (dueDate === null) {
-    return null;
-  }
-
-  return Math.max(
-    0,
-    Math.ceil(
-      (dueDate - currentTime) /
-        HOUR_IN_MILLISECONDS
-    )
+  return calculateRemainingHours(
+    loan.due_at,
+    currentTime
   );
 }
 
@@ -317,22 +271,21 @@ function getCategoryName(plan, categories) {
 }
 
 function getReturnCompliance(loan) {
-  const returnedAt = getTimestamp(
+  const result = calculateReturnCompliance(
+    loan.due_at,
     getReturnDate(loan)
   );
 
-  const dueAt = getTimestamp(loan.due_at);
+  switch (result) {
+    case "on_time":
+      return "A tiempo";
 
-  if (
-    returnedAt === null ||
-    dueAt === null
-  ) {
-    return "Sin fecha verificable";
+    case "late":
+      return "Fuera de plazo";
+
+    default:
+      return "Sin fecha verificable";
   }
-
-  return returnedAt <= dueAt
-    ? "A tiempo"
-    : "Fuera de plazo";
 }
 
 function getLoanStatus(loan, currentTime) {
@@ -340,7 +293,7 @@ function getLoanStatus(loan, currentTime) {
     return "Devuelto";
   }
 
-  if (getTimestamp(loan.due_at) === null) {
+  if (hasUnknownDeadline(loan)) {
     return "Sin vencimiento verificable";
   }
 
@@ -368,6 +321,111 @@ function getStatusVariant(status) {
     default:
       return "warning";
   }
+}
+
+// =====================================================
+// RECORD SORTING
+// =====================================================
+
+function sortByDeadline(first, second) {
+  return (
+    (getTimestamp(first.due_at) ?? Infinity) -
+    (getTimestamp(second.due_at) ?? Infinity)
+  );
+}
+
+function sortByLoanDate(first, second) {
+  return (
+    (getTimestamp(second.loaned_at) ?? -Infinity) -
+      (getTimestamp(first.loaned_at) ?? -Infinity) ||
+    Number(second.id) - Number(first.id)
+  );
+}
+
+function sortByReturnDate(first, second) {
+  return (
+    (
+      getTimestamp(getReturnDate(second)) ??
+      -Infinity
+    ) -
+      (
+        getTimestamp(getReturnDate(first)) ??
+        -Infinity
+      ) ||
+    Number(second.id) - Number(first.id)
+  );
+}
+
+// =====================================================
+// DASHBOARD STATISTICS
+// =====================================================
+
+function calculateStatistics(
+  plans,
+  engineers,
+  loans,
+  currentTime
+) {
+  const activePlans = plans.filter(isActiveRecord);
+
+  const availablePlans = activePlans.filter(
+    (plan) =>
+      getNumber(plan.available_units) > 0
+  );
+
+  const availableUnits = activePlans.reduce(
+    (total, plan) =>
+      total + getNumber(plan.available_units),
+    0
+  );
+
+  const pendingLoans = loans.filter(
+    (loan) => !isReturned(loan)
+  );
+
+  const overdueLoans = pendingLoans.filter(
+    (loan) => isOverdue(loan, currentTime)
+  );
+
+  const upcomingLoans = pendingLoans.filter(
+    (loan) => isUpcoming(loan, currentTime)
+  );
+
+  const unknownLoans = pendingLoans.filter(
+    hasUnknownDeadline
+  );
+
+  const returnedLoans = loans.filter(isReturned);
+
+  const today = getDateKey(currentTime);
+
+  const todayLoans = loans.filter(
+    (loan) =>
+      getDateKey(loan.loaned_at) === today
+  );
+
+  const todayReturns = returnedLoans.filter(
+    (loan) =>
+      getDateKey(getReturnDate(loan)) === today
+  );
+
+  const activeEngineers = engineers.filter(
+    isActiveRecord
+  );
+
+  return {
+    activePlans,
+    availablePlans,
+    availableUnits,
+    pendingLoans,
+    overdueLoans,
+    upcomingLoans,
+    unknownLoans,
+    returnedLoans,
+    todayLoans,
+    todayReturns,
+    activeEngineers,
+  };
 }
 
 // =====================================================
@@ -417,43 +475,20 @@ function StatusIndicator({
   const selectedVariant =
     variant || getStatusVariant(status);
 
-  const colors = {
-    success: {
-      text: "#15803d",
-      background: "#dcfce7",
-    },
-    warning: {
-      text: "#b45309",
-      background: "#fef3c7",
-    },
-    danger: {
-      text: "#b91c1c",
-      background: "#fee2e2",
-    },
-    info: {
-      text: "#0369a1",
-      background: "#e0f2fe",
-    },
-    neutral: {
-      text: "#475569",
-      background: "#f1f5f9",
-    },
-    operator: {
-      text: "#0f766e",
-      background: "#ccfbf1",
-    },
-  };
-
   const color =
-    colors[selectedVariant] ||
-    colors.neutral;
+    SEMANTIC_COLORS[selectedVariant] ||
+    SEMANTIC_COLORS.neutral;
+
+  const backgroundColor =
+    STATUS_COLORS[selectedVariant] ||
+    STATUS_COLORS.neutral;
 
   return (
     <span
       className="pa-catalog__status"
       style={{
-        color: color.text,
-        backgroundColor: color.background,
+        color,
+        backgroundColor,
         display: "inline-flex",
         alignItems: "center",
         gap: "6px",
@@ -469,7 +504,7 @@ function StatusIndicator({
           width: "7px",
           height: "7px",
           borderRadius: "50%",
-          backgroundColor: color.text,
+          backgroundColor: color,
           flexShrink: 0,
         }}
       />
@@ -556,20 +591,17 @@ function DataTable({
 function PlanInformation({ loan }) {
   return (
     <div>
-      <strong>
-        {getPlanCode(loan)}
-      </strong>
+      <strong>{getPlanCode(loan)}</strong>
 
-      <div
+      <small
         style={{
+          display: "block",
           marginTop: "4px",
           color: "#64748b",
         }}
       >
-        <small>
-          {getPlanTitle(loan)}
-        </small>
-      </div>
+        {getPlanTitle(loan)}
+      </small>
     </div>
   );
 }
@@ -578,12 +610,15 @@ function PlanInformation({ loan }) {
 // OPERATIONAL QUICK ACTIONS
 // =====================================================
 
-function QuickActions({ onNavigate }) {
+function QuickActions({
+  onNavigate,
+  disabled = false,
+}) {
   return (
     <section className="pa-panel">
       <SectionHeader
         title="Acciones rápidas"
-        description="Accede a las operaciones principales de la planoteca."
+        description="Accede a los módulos principales de la planoteca."
       />
 
       <div className="pa-operator-actions">
@@ -599,15 +634,19 @@ function QuickActions({ onNavigate }) {
               onClick={() =>
                 onNavigate(action.id)
               }
+              disabled={disabled}
               style={{
                 borderTop: `3px solid ${color}`,
                 textAlign: "left",
+                minHeight: "110px",
               }}
             >
               <span
                 aria-hidden="true"
                 style={{
                   color,
+                  backgroundColor:
+                    STATUS_COLORS[action.variant],
                   fontSize: "24px",
                 }}
               >
@@ -615,18 +654,103 @@ function QuickActions({ onNavigate }) {
               </span>
 
               <div>
-                <strong>
-                  {action.title}
-                </strong>
+                <strong>{action.title}</strong>
 
-                <p>
-                  {action.description}
-                </p>
+                <p>{action.description}</p>
               </div>
             </button>
           );
         })}
       </div>
+    </section>
+  );
+}
+
+// =====================================================
+// PRIORITY ALERT COMPONENT
+// =====================================================
+
+function PriorityAlert({
+  overdueCount,
+  unknownCount,
+  onNavigate,
+}) {
+  const hasOverdue = overdueCount > 0;
+  const hasUnknown = unknownCount > 0;
+
+  if (!hasOverdue && !hasUnknown) {
+    return (
+      <section
+        className="pa-panel"
+        style={{
+          borderLeft: "4px solid #15803d",
+          backgroundColor: "#f0fdf4",
+        }}
+      >
+        <h2 style={{ color: "#15803d" }}>
+          ✓ Sin préstamos vencidos
+        </h2>
+
+        <p>
+          Actualmente no hay préstamos pendientes
+          fuera del plazo establecido.
+        </p>
+      </section>
+    );
+  }
+
+  const color = hasOverdue
+    ? SEMANTIC_COLORS.danger
+    : SEMANTIC_COLORS.warning;
+
+  return (
+    <section
+      className="pa-panel pa-operator-alert"
+      role="status"
+      style={{
+        borderLeft: `4px solid ${color}`,
+        backgroundColor: hasOverdue
+          ? "#fef2f2"
+          : "#fffbeb",
+      }}
+    >
+      <h2 style={{ color }}>
+        Atención prioritaria
+      </h2>
+
+      {hasOverdue && (
+        <p>
+          Existen <strong>{overdueCount}</strong>{" "}
+          préstamos vencidos pendientes de devolución.
+        </p>
+      )}
+
+      {hasUnknown && (
+        <p>
+          Existen <strong>{unknownCount}</strong>{" "}
+          préstamos cuya fecha límite no se pudo
+          verificar.
+        </p>
+      )}
+
+      <p>
+        Revisa los registros pendientes antes de
+        continuar con nuevas entregas a los ingenieros
+        afectados.
+      </p>
+
+      <button
+        type="button"
+        className="pa-primary-button"
+        onClick={() => onNavigate("returns")}
+        style={{
+          backgroundColor: color,
+          borderColor: color,
+          color: "#ffffff",
+        }}
+      >
+        Revisar devoluciones pendientes
+      </button>
     </section>
   );
 }
@@ -641,15 +765,9 @@ function OverdueLoans({
   currentTime,
   onNavigate,
 }) {
-  const overdueLoans = loans
-    .filter(
-      (loan) => isOverdue(loan, currentTime)
-    )
-    .sort(
-      (first, second) =>
-        getTimestamp(first.due_at) -
-        getTimestamp(second.due_at)
-    );
+  const overdueLoans = [...loans].sort(
+    sortByDeadline
+  );
 
   return (
     <section className="pa-panel">
@@ -693,15 +811,10 @@ function OverdueLoans({
             </td>
 
             <td>
-              {getEngineerName(
-                loan,
-                engineers
-              )}
+              {getEngineerName(loan, engineers)}
             </td>
 
-            <td>
-              {formatDate(loan.due_at)}
-            </td>
+            <td>{formatDate(loan.due_at)}</td>
 
             <td>
               <strong
@@ -709,10 +822,7 @@ function OverdueLoans({
                   color: SEMANTIC_COLORS.danger,
                 }}
               >
-                {getDelayDays(
-                  loan,
-                  currentTime
-                )}
+                {getDelayDays(loan, currentTime)}
               </strong>
             </td>
 
@@ -739,21 +849,15 @@ function UpcomingDeadlines({
   currentTime,
   onNavigate,
 }) {
-  const upcomingLoans = loans
-    .filter(
-      (loan) => isUpcoming(loan, currentTime)
-    )
-    .sort(
-      (first, second) =>
-        getTimestamp(first.due_at) -
-        getTimestamp(second.due_at)
-    );
+  const upcomingLoans = [...loans].sort(
+    sortByDeadline
+  );
 
   return (
     <section className="pa-panel">
       <SectionHeader
         title="Próximos vencimientos"
-        description="Préstamos que vencen durante las próximas 48 horas."
+        description={`Préstamos que vencen durante las próximas ${UPCOMING_DEADLINE_HOURS} horas.`}
         actionLabel="Consultar préstamos"
         onAction={() => onNavigate("loans")}
       />
@@ -785,15 +889,10 @@ function UpcomingDeadlines({
               </td>
 
               <td>
-                {getEngineerName(
-                  loan,
-                  engineers
-                )}
+                {getEngineerName(loan, engineers)}
               </td>
 
-              <td>
-                {formatDate(loan.due_at)}
-              </td>
+              <td>{formatDate(loan.due_at)}</td>
 
               <td>
                 <StatusIndicator
@@ -821,6 +920,71 @@ function UpcomingDeadlines({
 }
 
 // =====================================================
+// UNKNOWN DEADLINES COMPONENT
+// =====================================================
+
+function UnknownDeadlines({
+  loans,
+  engineers,
+  onNavigate,
+}) {
+  if (loans.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      className="pa-panel"
+      style={{
+        borderLeft: "4px solid #b45309",
+      }}
+    >
+      <SectionHeader
+        title="Préstamos con fechas sin verificar"
+        description="Registros que requieren revisión de sus fechas de vencimiento."
+        actionLabel="Consultar préstamos"
+        onAction={() => onNavigate("loans")}
+      />
+
+      <DataTable
+        label="Préstamos con fechas sin verificar"
+        columns={[
+          "Préstamo",
+          "Plano",
+          "Ingeniero",
+          "Fecha de préstamo",
+          "Estado",
+        ]}
+        records={loans}
+        emptyMessage="No hay registros pendientes de revisión."
+        renderRow={(loan) => (
+          <tr key={loan.id}>
+            <td>#{loan.id}</td>
+
+            <td>
+              <PlanInformation loan={loan} />
+            </td>
+
+            <td>
+              {getEngineerName(loan, engineers)}
+            </td>
+
+            <td>{formatDate(loan.loaned_at)}</td>
+
+            <td>
+              <StatusIndicator
+                status="Fecha sin verificar"
+                variant="warning"
+              />
+            </td>
+          </tr>
+        )}
+      />
+    </section>
+  );
+}
+
+// =====================================================
 // RECENT LOANS COMPONENT
 // =====================================================
 
@@ -831,9 +995,7 @@ function RecentLoans({
   onNavigate,
 }) {
   const recentLoans = [...loans].sort(
-    (first, second) =>
-      (getTimestamp(second.loaned_at) ?? 0) -
-      (getTimestamp(first.loaned_at) ?? 0)
+    sortByLoanDate
   );
 
   return (
@@ -865,15 +1027,10 @@ function RecentLoans({
             </td>
 
             <td>
-              {getEngineerName(
-                loan,
-                engineers
-              )}
+              {getEngineerName(loan, engineers)}
             </td>
 
-            <td>
-              {formatDate(loan.loaned_at)}
-            </td>
+            <td>{formatDate(loan.loaned_at)}</td>
 
             <td>
               <StatusIndicator
@@ -901,19 +1058,7 @@ function RecentReturns({
 }) {
   const recentReturns = loans
     .filter(isReturned)
-    .sort(
-      (first, second) =>
-        (
-          getTimestamp(
-            getReturnDate(second)
-          ) ?? 0
-        ) -
-        (
-          getTimestamp(
-            getReturnDate(first)
-          ) ?? 0
-        )
-    );
+    .sort(sortByReturnDate);
 
   return (
     <section className="pa-panel">
@@ -944,23 +1089,16 @@ function RecentReturns({
             </td>
 
             <td>
-              {getEngineerName(
-                loan,
-                engineers
-              )}
+              {getEngineerName(loan, engineers)}
             </td>
 
             <td>
-              {formatDate(
-                getReturnDate(loan)
-              )}
+              {formatDate(getReturnDate(loan))}
             </td>
 
             <td>
               <StatusIndicator
-                status={getReturnCompliance(
-                  loan
-                )}
+                status={getReturnCompliance(loan)}
               />
             </td>
           </tr>
@@ -971,22 +1109,14 @@ function RecentReturns({
 }
 
 // =====================================================
-// ENGINEER LOAN CAPACITY
+// ENGINEER CAPACITY HELPERS
 // =====================================================
 
-function EngineerCapacity({
+function calculateEngineerCapacity(
   engineers,
   loans,
-  currentTime,
-  onNavigate,
-}) {
-  const activeEngineers = engineers.filter(
-    (engineer) => engineer.is_active
-  );
-
-  // Group pending loans by engineer to avoid
-  // repeatedly scanning the entire loan collection.
-
+  currentTime
+) {
   const pendingByEngineer = new Map();
 
   loans.forEach((loan) => {
@@ -999,8 +1129,7 @@ function EngineerCapacity({
     );
 
     const records =
-      pendingByEngineer.get(engineerId) ||
-      [];
+      pendingByEngineer.get(engineerId) || [];
 
     records.push(loan);
 
@@ -1010,7 +1139,8 @@ function EngineerCapacity({
     );
   });
 
-  const restrictedEngineers = activeEngineers
+  return engineers
+    .filter(isActiveRecord)
     .map((engineer) => {
       const pendingLoans =
         pendingByEngineer.get(
@@ -1020,7 +1150,11 @@ function EngineerCapacity({
       const overdueLoans = pendingLoans.filter(
         (loan) =>
           isOverdue(loan, currentTime)
-      );
+      ).length;
+
+      const unknownLoans = pendingLoans.filter(
+        hasUnknownDeadline
+      ).length;
 
       const availableCapacity = Math.max(
         0,
@@ -1030,20 +1164,60 @@ function EngineerCapacity({
 
       return {
         ...engineer,
-
         pendingLoans: pendingLoans.length,
-
-        overdueLoans: overdueLoans.length,
-
+        overdueLoans,
+        unknownLoans,
         availableCapacity,
-
         restricted:
-          overdueLoans.length > 0 ||
+          overdueLoans > 0 ||
           availableCapacity === 0,
+        requiresReview: unknownLoans > 0,
       };
-    })
+    });
+}
+
+function getRestrictionReason(engineer) {
+  const reasons = [];
+
+  if (engineer.overdueLoans > 0) {
+    reasons.push("Préstamos vencidos");
+  }
+
+  if (engineer.availableCapacity === 0) {
+    reasons.push("Límite alcanzado");
+  }
+
+  if (engineer.unknownLoans > 0) {
+    reasons.push("Fechas sin verificar");
+  }
+
+  return reasons.length > 0
+    ? reasons.join(" · ")
+    : "Habilitado";
+}
+
+// =====================================================
+// ENGINEER CAPACITY COMPONENT
+// =====================================================
+
+function EngineerCapacity({
+  engineers,
+  loans,
+  currentTime,
+  onNavigate,
+}) {
+  const capacityRecords =
+    calculateEngineerCapacity(
+      engineers,
+      loans,
+      currentTime
+    );
+
+  const restrictedEngineers = capacityRecords
     .filter(
-      (engineer) => engineer.restricted
+      (engineer) =>
+        engineer.restricted ||
+        engineer.requiresReview
     )
     .sort(
       (first, second) =>
@@ -1053,53 +1227,81 @@ function EngineerCapacity({
           first.pendingLoans
     );
 
-  function getRestrictionReason(engineer) {
-    if (
-      engineer.overdueLoans > 0 &&
-      engineer.availableCapacity === 0
-    ) {
-      return "Vencimientos y límite alcanzado";
-    }
+  const eligibleEngineers = capacityRecords.filter(
+    (engineer) =>
+      !engineer.restricted &&
+      !engineer.requiresReview
+  );
 
-    if (engineer.overdueLoans > 0) {
-      return "Préstamos vencidos";
-    }
-
-    return "Límite alcanzado";
-  }
+  const availableCapacity =
+    eligibleEngineers.reduce(
+      (total, engineer) =>
+        total + engineer.availableCapacity,
+      0
+    );
 
   return (
     <section className="pa-panel">
       <SectionHeader
-        title="Ingenieros con restricciones"
-        description="Ingenieros activos que alcanzaron el límite de préstamos o tienen documentos vencidos."
+        title="Capacidad de préstamo por ingeniero"
+        description="Control de cupos, restricciones y registros pendientes de revisión."
         actionLabel="Gestionar ingenieros"
-        onAction={() =>
-          onNavigate("engineers")
-        }
+        onAction={() => onNavigate("engineers")}
       />
+
+      <div
+        className="pa-category-grid"
+        style={{
+          marginBottom: "20px",
+        }}
+      >
+        <StatCard
+          title="Ingenieros habilitados"
+          value={eligibleEngineers.length}
+          description="Sin restricciones detectadas"
+          icon="✓"
+          variant="success"
+        />
+
+        <StatCard
+          title="Ingenieros por revisar"
+          value={restrictedEngineers.length}
+          description="Restricciones o fechas sin verificar"
+          icon="!"
+          variant={
+            restrictedEngineers.length > 0
+              ? "warning"
+              : "success"
+          }
+        />
+
+        <StatCard
+          title="Cupos disponibles"
+          value={availableCapacity}
+          description="Capacidad estimada de ingenieros habilitados"
+          icon="⇄"
+          variant="operator"
+        />
+      </div>
 
       <DataTable
         label="Ingenieros con restricciones"
         columns={[
           "Código",
           "Ingeniero",
-          "Préstamos pendientes",
+          "Pendientes",
           "Vencidos",
+          "Sin verificar",
           "Motivo",
         ]}
         records={restrictedEngineers}
-        emptyMessage="No hay ingenieros activos con estas restricciones."
+        emptyMessage="No hay ingenieros activos con restricciones detectadas."
         renderRow={(engineer) => (
           <tr key={engineer.id}>
-            <td>
-              {engineer.employee_code}
-            </td>
+            <td>{engineer.employee_code}</td>
 
             <td>
-              <strong>
-                {engineer.full_name}
-              </strong>
+              <strong>{engineer.full_name}</strong>
             </td>
 
             <td>
@@ -1121,6 +1323,8 @@ function EngineerCapacity({
               </strong>
             </td>
 
+            <td>{engineer.unknownLoans}</td>
+
             <td>
               <StatusIndicator
                 status={getRestrictionReason(
@@ -1136,6 +1340,18 @@ function EngineerCapacity({
           </tr>
         )}
       />
+
+      <small
+        style={{
+          display: "block",
+          marginTop: "16px",
+          color: "#64748b",
+        }}
+      >
+        La capacidad es informativa. El servidor
+        verifica las reglas de negocio antes de
+        autorizar cada préstamo.
+      </small>
     </section>
   );
 }
@@ -1154,26 +1370,25 @@ function InventorySearch({
   const [categoryId, setCategoryId] =
     useState("");
 
+  const [visibleLimit, setVisibleLimit] =
+    useState(RECENT_RECORDS_LIMIT);
+
   const searchTerm = normalizeText(search);
 
-  const availablePlans = plans
-    .filter(
-      (plan) =>
-        plan.is_active &&
-        getNumber(plan.available_units) > 0
-    )
-    .filter((plan) => {
-      const categoryName = getCategoryName(
-        plan,
-        categories
-      );
+  const availableInventory = plans.filter(
+    (plan) =>
+      isActiveRecord(plan) &&
+      getNumber(plan.available_units) > 0
+  );
 
+  const availablePlans = availableInventory
+    .filter((plan) => {
       const searchableText = normalizeText(
         [
           plan.code,
           plan.title,
           plan.description,
-          categoryName,
+          getCategoryName(plan, categories),
         ].join(" ")
       );
 
@@ -1183,25 +1398,42 @@ function InventorySearch({
 
       const matchesCategory =
         !categoryId ||
-        String(plan.category_id) ===
-          categoryId;
+        String(plan.category_id) === categoryId;
 
-      return (
-        matchesSearch &&
-        matchesCategory
-      );
+      return matchesSearch && matchesCategory;
     })
-    .sort(
-      (first, second) =>
-        String(first.code).localeCompare(
-          String(second.code)
-        )
+    .sort((first, second) =>
+      String(first.code ?? "").localeCompare(
+        String(second.code ?? ""),
+        "es",
+        {
+          numeric: true,
+          sensitivity: "base",
+        }
+      )
     );
+
+  function handleSearch(value) {
+    setSearch(value);
+    setVisibleLimit(RECENT_RECORDS_LIMIT);
+  }
+
+  function handleCategory(event) {
+    setCategoryId(event.target.value);
+    setVisibleLimit(RECENT_RECORDS_LIMIT);
+  }
 
   function clearFilters() {
     setSearch("");
     setCategoryId("");
+    setVisibleLimit(RECENT_RECORDS_LIMIT);
   }
+
+  const filteredUnits = availablePlans.reduce(
+    (total, plan) =>
+      total + getNumber(plan.available_units),
+    0
+  );
 
   return (
     <section className="pa-panel">
@@ -1212,60 +1444,79 @@ function InventorySearch({
         onAction={() => onNavigate("catalog")}
       />
 
-      <div className="pa-catalog__filters">
-        <input
-          type="search"
-          aria-label="Buscar planos disponibles"
-          placeholder="Buscar código o nombre..."
-          value={search}
-          onChange={(event) =>
-            setSearch(event.target.value)
-          }
+      <div
+        className="pa-category-grid"
+        style={{
+          marginBottom: "20px",
+        }}
+      >
+        <StatCard
+          title="Planos encontrados"
+          value={availablePlans.length}
+          description="Referencias que coinciden con los filtros"
+          icon="▤"
+          variant="info"
         />
 
-        <select
-          aria-label="Filtrar por categoría"
-          value={categoryId}
-          onChange={(event) =>
-            setCategoryId(event.target.value)
-          }
-        >
-          <option value="">
-            Todas las categorías
-          </option>
+        <StatCard
+          title="Unidades disponibles"
+          value={filteredUnits}
+          description="Existencias de los resultados encontrados"
+          icon="✓"
+          variant="success"
+        />
+      </div>
 
-          {categories.map((category) => (
-            <option
-              key={category.id}
-              value={category.id}
-            >
-              {category.name}
+      <div
+        className="pa-catalog__filters"
+        style={{
+          alignItems: "end",
+        }}
+      >
+        <SearchInput
+          name="operator-inventory-search"
+          label="Buscar planos"
+          value={search}
+          onChange={handleSearch}
+          placeholder="Código, nombre o categoría..."
+          helperText="Busca documentos disponibles."
+          resultCount={availablePlans.length}
+          totalCount={availableInventory.length}
+          clearable
+        />
+
+        <label>
+          Categoría
+
+          <select
+            aria-label="Filtrar por categoría"
+            value={categoryId}
+            onChange={handleCategory}
+          >
+            <option value="">
+              Todas las categorías
             </option>
-          ))}
-        </select>
+
+            {categories.map((category) => (
+              <option
+                key={category.id}
+                value={category.id}
+              >
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </label>
 
         <button
           type="button"
           className="pa-secondary-button"
           onClick={clearFilters}
-          disabled={
-            !search && !categoryId
-          }
+          disabled={!search && !categoryId}
         >
           Limpiar filtros
         </button>
       </div>
-
-      <p
-        role="status"
-        style={{
-          marginBottom: "12px",
-          color: "#64748b",
-        }}
-      >
-        {availablePlans.length} planos
-        disponibles encontrados.
-      </p>
 
       <DataTable
         label="Inventario disponible"
@@ -1277,36 +1528,27 @@ function InventorySearch({
           "Estado",
         ]}
         records={availablePlans}
+        limit={visibleLimit}
         emptyMessage="No se encontraron planos disponibles con los filtros seleccionados."
         renderRow={(plan) => (
           <tr key={plan.id}>
             <td>
-              <strong>
-                {plan.code}
-              </strong>
+              <strong>{plan.code}</strong>
             </td>
 
-            <td>
-              {plan.title}
-            </td>
+            <td>{plan.title}</td>
 
             <td>
-              {getCategoryName(
-                plan,
-                categories
-              )}
+              {getCategoryName(plan, categories)}
             </td>
 
             <td>
               <strong
                 style={{
-                  color:
-                    SEMANTIC_COLORS.success,
+                  color: SEMANTIC_COLORS.success,
                 }}
               >
-                {getNumber(
-                  plan.available_units
-                )}
+                {formatNumber(plan.available_units)}
               </strong>
             </td>
 
@@ -1319,6 +1561,23 @@ function InventorySearch({
           </tr>
         )}
       />
+
+      {availablePlans.length > visibleLimit && (
+        <button
+          type="button"
+          className="pa-secondary-button"
+          style={{
+            marginTop: "16px",
+          }}
+          onClick={() =>
+            setVisibleLimit(
+              (current) => current + 5
+            )
+          }
+        >
+          Mostrar más resultados
+        </button>
+      )}
     </section>
   );
 }
@@ -1347,15 +1606,13 @@ function OperationalCompliance({ loans }) {
     onTimeReturns + lateReturns;
 
   const unknownReturns =
-    returnedLoans.length -
-    verifiedReturns;
+    returnedLoans.length - verifiedReturns;
 
   const percentage =
     verifiedReturns > 0
       ? Number(
           (
-            (onTimeReturns /
-              verifiedReturns) *
+            (onTimeReturns / verifiedReturns) *
             100
           ).toFixed(1)
         )
@@ -1364,8 +1621,7 @@ function OperationalCompliance({ loans }) {
   const variant =
     getPercentageVariant(percentage);
 
-  const color =
-    SEMANTIC_COLORS[variant];
+  const color = SEMANTIC_COLORS[variant];
 
   return (
     <section className="pa-panel">
@@ -1376,9 +1632,8 @@ function OperationalCompliance({ loans }) {
 
       {percentage === null ? (
         <p>
-          No hay devoluciones con fechas
-          verificables para calcular el
-          indicador.
+          No hay devoluciones con fechas verificables
+          para calcular el indicador.
         </p>
       ) : (
         <div
@@ -1399,10 +1654,7 @@ function OperationalCompliance({ loans }) {
               color,
             }}
           >
-            {NUMBER_FORMATTER.format(
-              percentage
-            )}
-            %
+            {formatNumber(percentage)}%
           </strong>
 
           <p>
@@ -1428,10 +1680,9 @@ function OperationalCompliance({ loans }) {
               color: "#64748b",
             }}
           >
-            {onTimeReturns} de{" "}
-            {verifiedReturns} devoluciones
-            verificadas se realizaron dentro
-            del plazo.
+            {onTimeReturns} de {verifiedReturns}{" "}
+            devoluciones verificadas se realizaron
+            dentro del plazo.
           </small>
         </div>
       )}
@@ -1478,91 +1729,11 @@ function OperationalCompliance({ loans }) {
             color: SEMANTIC_COLORS.warning,
           }}
         >
-          {unknownReturns} devoluciones
-          excluidas del cálculo por falta de
-          fechas verificables.
+          {unknownReturns} devoluciones fueron
+          excluidas del cálculo por falta de fechas
+          verificables.
         </small>
       )}
-    </section>
-  );
-}
-
-// =====================================================
-// PRIORITY ALERT COMPONENT
-// =====================================================
-
-function PriorityAlert({
-  overdueCount,
-  onNavigate,
-}) {
-  if (overdueCount === 0) {
-    return (
-      <section
-        className="pa-panel"
-        style={{
-          borderLeft: "4px solid #15803d",
-          backgroundColor: "#f0fdf4",
-        }}
-      >
-        <h2
-          style={{
-            color: "#15803d",
-          }}
-        >
-          ✓ Sin préstamos vencidos
-        </h2>
-
-        <p>
-          Actualmente no hay documentos
-          pendientes fuera del plazo
-          establecido.
-        </p>
-      </section>
-    );
-  }
-
-  return (
-    <section
-      className="pa-panel pa-operator-alert"
-      style={{
-        borderLeft: "4px solid #b91c1c",
-        backgroundColor: "#fef2f2",
-      }}
-      role="status"
-    >
-      <h2
-        style={{
-          color: "#b91c1c",
-        }}
-      >
-        Atención prioritaria
-      </h2>
-
-      <p>
-        Existen{" "}
-        <strong>{overdueCount}</strong>{" "}
-        préstamos vencidos que requieren
-        seguimiento.
-      </p>
-
-      <p>
-        Revisa los documentos pendientes antes
-        de continuar con nuevas entregas a los
-        ingenieros afectados.
-      </p>
-
-      <button
-        type="button"
-        className="pa-primary-button"
-        onClick={() => onNavigate("returns")}
-        style={{
-          backgroundColor: "#b91c1c",
-          borderColor: "#b91c1c",
-          color: "#ffffff",
-        }}
-      >
-        Revisar devoluciones pendientes
-      </button>
     </section>
   );
 }
@@ -1572,18 +1743,6 @@ function PriorityAlert({
 // =====================================================
 
 function BusinessRules() {
-  const rules = [
-    `Cada ingeniero puede tener un máximo de ${MAX_ACTIVE_LOANS} préstamos pendientes.`,
-
-    "Los préstamos vencidos impiden registrar nuevos préstamos para el ingeniero afectado.",
-
-    "Solo pueden prestarse planos activos con unidades disponibles.",
-
-    "Las devoluciones deben registrarse para actualizar el inventario.",
-
-    "La administración del inventario corresponde al administrador.",
-  ];
-
   return (
     <section className="pa-panel">
       <SectionHeader
@@ -1597,7 +1756,7 @@ function BusinessRules() {
           gap: "12px",
         }}
       >
-        {rules.map((rule, index) => (
+        {BUSINESS_RULES.map((rule, index) => (
           <div
             key={rule}
             style={{
@@ -1647,10 +1806,142 @@ function BusinessRules() {
           color: "#64748b",
         }}
       >
-        Las reglas de negocio son verificadas
-        por el servidor antes de registrar
-        cualquier operación.
+        Las reglas de negocio son verificadas por
+        el servidor antes de registrar cualquier
+        operación.
       </small>
+    </section>
+  );
+}
+
+// =====================================================
+// DASHBOARD INDICATORS
+// =====================================================
+
+function DashboardIndicators({
+  statistics,
+  refreshing,
+}) {
+  const {
+    todayLoans,
+    todayReturns,
+    pendingLoans,
+    overdueLoans,
+    upcomingLoans,
+    unknownLoans,
+    availablePlans,
+    availableUnits,
+    activeEngineers,
+  } = statistics;
+
+  const indicators = [
+    {
+      title: "Préstamos de hoy",
+      value: todayLoans.length,
+      description: "Entregas registradas durante el día",
+      icon: "⇄",
+      variant: "info",
+    },
+    {
+      title: "Devoluciones de hoy",
+      value: todayReturns.length,
+      description: "Documentos recibidos durante el día",
+      icon: "↶",
+      variant: "success",
+    },
+    {
+      title: "Préstamos pendientes",
+      value: pendingLoans.length,
+      description: "Documentos pendientes de devolución",
+      icon: "▤",
+      variant:
+        pendingLoans.length > 0
+          ? "warning"
+          : "success",
+    },
+    {
+      title: "Préstamos vencidos",
+      value: overdueLoans.length,
+      description:
+        overdueLoans.length > 0
+          ? "Requieren atención prioritaria"
+          : unknownLoans.length > 0
+            ? "Existen fechas sin verificar"
+            : "No hay préstamos vencidos",
+      icon: "!",
+      variant:
+        overdueLoans.length > 0
+          ? "danger"
+          : unknownLoans.length > 0
+            ? "warning"
+            : "success",
+    },
+    {
+      title: "Próximos vencimientos",
+      value: upcomingLoans.length,
+      description: "Durante las próximas 48 horas",
+      icon: "◷",
+      variant:
+        upcomingLoans.length > 0
+          ? "warning"
+          : "neutral",
+    },
+    {
+      title: "Planos disponibles",
+      value: availablePlans.length,
+      description: "Referencias habilitadas con existencias",
+      icon: "▣",
+      variant:
+        availablePlans.length > 0
+          ? "operator"
+          : "warning",
+    },
+    {
+      title: "Unidades disponibles",
+      value: availableUnits,
+      description: "Existencias para nuevos préstamos",
+      icon: "✓",
+      variant:
+        availableUnits > 0
+          ? "success"
+          : "warning",
+    },
+    {
+      title: "Ingenieros activos",
+      value: activeEngineers.length,
+      description: "Ingenieros habilitados",
+      icon: "♙",
+      variant: "info",
+    },
+  ];
+
+  if (unknownLoans.length > 0) {
+    indicators.push({
+      title: "Fechas sin verificar",
+      value: unknownLoans.length,
+      description: "Préstamos pendientes de revisión",
+      icon: "?",
+      variant: "warning",
+    });
+  }
+
+  return (
+    <section
+      className="pa-stats-grid"
+      aria-label="Indicadores operativos"
+      aria-busy={refreshing}
+    >
+      {indicators.map((indicator) => (
+        <StatCard
+          key={indicator.title}
+          title={indicator.title}
+          value={indicator.value}
+          description={indicator.description}
+          icon={indicator.icon}
+          variant={indicator.variant}
+          loading={refreshing}
+        />
+      ))}
     </section>
   );
 }
@@ -1665,9 +1956,7 @@ export default function OperatorDashboard({
   onNavigate,
   onRefresh,
 }) {
-  // ===================================================
-  // APPLICATION DATA
-  // ===================================================
+  // Application data.
 
   const plans = getRecords(data?.plans);
 
@@ -1681,9 +1970,7 @@ export default function OperatorDashboard({
 
   const loans = getRecords(data?.loans);
 
-  // ===================================================
-  // DASHBOARD STATE
-  // ===================================================
+  // Dashboard state.
 
   const [currentTime, setCurrentTime] =
     useState(() => Date.now());
@@ -1700,16 +1987,22 @@ export default function OperatorDashboard({
   const [success, setSuccess] =
     useState("");
 
-  // ===================================================
-  // ROLE VALIDATION
-  // ===================================================
+  const refreshRef = useRef(false);
+
+  // Role validation.
 
   const authorized =
     user?.role === "operator";
 
-  // ===================================================
-  // AUTOMATIC TIME UPDATE
-  // ===================================================
+  const canNavigate =
+    authorized &&
+    typeof onNavigate === "function";
+
+  const canRefresh =
+    authorized &&
+    typeof onRefresh === "function";
+
+  // Automatic deadline calculation.
 
   useEffect(() => {
     if (!authorized) {
@@ -1725,181 +2018,42 @@ export default function OperatorDashboard({
     };
   }, [authorized]);
 
-  // ===================================================
-  // INVENTORY STATISTICS
-  // ===================================================
-
-  const activePlans = plans.filter(
-    (plan) => plan.is_active
-  );
-
-  const availablePlans = activePlans.filter(
-    (plan) =>
-      getNumber(plan.available_units) > 0
-  );
-
-  const availableUnits = activePlans.reduce(
-    (total, plan) =>
-      total +
-      getNumber(plan.available_units),
-    0
-  );
-
-  // ===================================================
-  // OPERATIONAL STATISTICS
-  // ===================================================
-
-  const today = getDateKey(currentTime);
-
-  const pendingLoans = loans.filter(
-    (loan) => !isReturned(loan)
-  );
-
-  const overdueLoans = pendingLoans.filter(
-    (loan) =>
-      isOverdue(loan, currentTime)
-  );
-
-  const returnedLoans = loans.filter(
-    isReturned
-  );
-
-  const todayLoans = loans.filter(
-    (loan) =>
-      getDateKey(loan.loaned_at) === today
-  );
-
-  const todayReturns = returnedLoans.filter(
-    (loan) =>
-      getDateKey(
-        getReturnDate(loan)
-      ) === today
-  );
-
-  const activeEngineers = engineers.filter(
-    (engineer) => engineer.is_active
-  );
-
-  const upcomingLoans = pendingLoans.filter(
-    (loan) =>
-      isUpcoming(loan, currentTime)
-  );
-
-  // ===================================================
-  // SEMANTIC DASHBOARD INDICATORS
-  // ===================================================
-
-  const indicators = [
-    {
-      title: "Préstamos de hoy",
-      value: todayLoans.length,
-      description:
-        "Entregas registradas durante el día",
-      icon: "⇄",
-      variant: "info",
-    },
-    {
-      title: "Devoluciones de hoy",
-      value: todayReturns.length,
-      description:
-        "Documentos recibidos durante el día",
-      icon: "↶",
-      variant: "success",
-    },
-    {
-      title: "Préstamos pendientes",
-      value: pendingLoans.length,
-      description:
-        "Documentos pendientes de devolución",
-      icon: "▤",
-      variant:
-        pendingLoans.length > 0
-          ? "warning"
-          : "success",
-    },
-    {
-      title: "Préstamos vencidos",
-      value: overdueLoans.length,
-      description:
-        overdueLoans.length > 0
-          ? "Requieren atención prioritaria"
-          : "No hay préstamos vencidos",
-      icon: "!",
-      variant:
-        overdueLoans.length > 0
-          ? "danger"
-          : "success",
-    },
-    {
-      title: "Próximos vencimientos",
-      value: upcomingLoans.length,
-      description:
-        "Durante las próximas 48 horas",
-      icon: "◷",
-      variant:
-        upcomingLoans.length > 0
-          ? "warning"
-          : "success",
-    },
-    {
-      title: "Planos disponibles",
-      value: availablePlans.length,
-      description:
-        "Referencias habilitadas con existencias",
-      icon: "▣",
-      variant:
-        availablePlans.length > 0
-          ? "operator"
-          : "warning",
-    },
-    {
-      title: "Unidades disponibles",
-      value: availableUnits,
-      description:
-        "Existencias para nuevos préstamos",
-      icon: "✓",
-      variant:
-        availableUnits > 0
-          ? "success"
-          : "danger",
-    },
-    {
-      title: "Ingenieros activos",
-      value: activeEngineers.length,
-      description:
-        "Ingenieros habilitados",
-      icon: "♙",
-      variant: "info",
-    },
-  ];
-
-  // ===================================================
-  // NAVIGATION HANDLER
-  // ===================================================
+  // Navigation handler.
 
   function navigateTo(page) {
-    if (
-      !authorized ||
-      typeof onNavigate !== "function"
-    ) {
+    if (!canNavigate) {
+      return;
+    }
+
+    const allowedPages = [
+      "dashboard",
+      "catalog",
+      "categories",
+      "engineers",
+      "loans",
+      "returns",
+      "reports",
+      "profile",
+    ];
+
+    if (!allowedPages.includes(page)) {
       return;
     }
 
     onNavigate(page);
   }
 
-  // ===================================================
-  // REFRESH DASHBOARD DATA
-  // ===================================================
+  // Refresh dashboard data.
 
   async function refreshDashboard() {
     if (
-      !authorized ||
-      refreshing ||
-      typeof onRefresh !== "function"
+      !canRefresh ||
+      refreshRef.current
     ) {
       return;
     }
+
+    refreshRef.current = true;
 
     setRefreshing(true);
     setError("");
@@ -1922,30 +2076,35 @@ export default function OperatorDashboard({
           "No fue posible actualizar la información."
       );
     } finally {
+      refreshRef.current = false;
       setRefreshing(false);
     }
   }
 
-  // ===================================================
-  // ACCESS RESTRICTION
-  // ===================================================
+  // Access restriction.
 
   if (!authorized) {
     return (
       <section className="pa-panel">
-        <h2>Acceso restringido</h2>
-
-        <p>
-          Esta vista está reservada para
-          el perfil de planotecario.
-        </p>
+        <ErrorMessage
+          title="Acceso restringido"
+          message="Esta vista está reservada para el perfil de planotecario."
+          variant="warning"
+        />
       </section>
     );
   }
 
-  // ===================================================
-  // DASHBOARD INTERFACE
-  // ===================================================
+  // Calculate operational statistics.
+
+  const statistics = calculateStatistics(
+    plans,
+    engineers,
+    loans,
+    currentTime
+  );
+
+  // Dashboard interface.
 
   return (
     <div className="pa-operator-dashboard pa-catalog">
@@ -1954,9 +2113,7 @@ export default function OperatorDashboard({
 
       <section className="pa-welcome">
         <div>
-          <span>
-            CENTRO DE OPERACIONES
-          </span>
+          <span>CENTRO DE OPERACIONES</span>
 
           <h2>
             Bienvenido,{" "}
@@ -1966,24 +2123,20 @@ export default function OperatorDashboard({
           </h2>
 
           <p>
-            Gestiona los préstamos, las
-            devoluciones y la disponibilidad
-            documental desde tu panel
-            operativo.
+            Gestiona los préstamos, las devoluciones
+            y la disponibilidad documental desde
+            tu panel operativo.
           </p>
 
           <small>
-            {formatCurrentDate(
-              currentTime
-            )}
+            {formatLongDate(currentTime)}
           </small>
         </div>
 
         <button
           type="button"
-          onClick={() =>
-            navigateTo("loans")
-          }
+          onClick={() => navigateTo("loans")}
+          disabled={!canNavigate}
         >
           Gestionar préstamos →
         </button>
@@ -2000,10 +2153,7 @@ export default function OperatorDashboard({
             : "Actualizar información"
         }
         onAction={refreshDashboard}
-        disabled={
-          refreshing ||
-          typeof onRefresh !== "function"
-        }
+        disabled={refreshing || !canRefresh}
       />
 
       {/* Last successful manual update */}
@@ -2014,57 +2164,50 @@ export default function OperatorDashboard({
             color: "#64748b",
           }}
         >
-          Última actualización:{" "}
+          Última actualización manual:{" "}
           {formatDate(lastUpdated)}
         </small>
       )}
 
-      {/* System messages */}
+      {/* System notifications */}
 
       {error && (
-        <p
-          className="pa-create-error"
-          role="alert"
-        >
-          {error}
-        </p>
+        <ErrorMessage
+          title="Error de actualización"
+          message={error}
+          variant="error"
+          onRetry={refreshDashboard}
+          onDismiss={() => setError("")}
+          loading={refreshing}
+          disabled={!canRefresh}
+        />
       )}
 
       {success && (
-        <div
-          className="pa-success-message"
-          role="status"
-        >
-          ✓ {success}
-        </div>
+        <ErrorMessage
+          title="Información actualizada"
+          message={success}
+          variant="success"
+          onDismiss={() => setSuccess("")}
+        />
       )}
 
       {/* Operational indicators */}
 
-      <section
-        className="pa-stats-grid"
-        aria-label="Indicadores operativos"
-        aria-busy={refreshing}
-      >
-        {indicators.map((indicator) => (
-          <StatCard
-            key={indicator.title}
-            title={indicator.title}
-            value={indicator.value}
-            description={
-              indicator.description
-            }
-            icon={indicator.icon}
-            variant={indicator.variant}
-            loading={refreshing}
-          />
-        ))}
-      </section>
+      <DashboardIndicators
+        statistics={statistics}
+        refreshing={refreshing}
+      />
 
       {/* Priority operational alerts */}
 
       <PriorityAlert
-        overdueCount={overdueLoans.length}
+        overdueCount={
+          statistics.overdueLoans.length
+        }
+        unknownCount={
+          statistics.unknownLoans.length
+        }
         onNavigate={navigateTo}
       />
 
@@ -2072,12 +2215,13 @@ export default function OperatorDashboard({
 
       <QuickActions
         onNavigate={navigateTo}
+        disabled={!canNavigate}
       />
 
       {/* Overdue loans */}
 
       <OverdueLoans
-        loans={loans}
+        loans={statistics.overdueLoans}
         engineers={engineers}
         currentTime={currentTime}
         onNavigate={navigateTo}
@@ -2086,9 +2230,17 @@ export default function OperatorDashboard({
       {/* Upcoming deadlines */}
 
       <UpcomingDeadlines
-        loans={loans}
+        loans={statistics.upcomingLoans}
         engineers={engineers}
         currentTime={currentTime}
+        onNavigate={navigateTo}
+      />
+
+      {/* Unknown deadlines */}
+
+      <UnknownDeadlines
+        loans={statistics.unknownLoans}
+        engineers={engineers}
         onNavigate={navigateTo}
       />
 
