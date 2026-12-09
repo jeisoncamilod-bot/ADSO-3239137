@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from "react";
+﻿
+import { useEffect, useRef, useState } from "react";
 
 import Login from "./components/Login";
 import PageHeader from "./components/layout/PageHeader";
@@ -25,10 +26,20 @@ import {
   clearToken,
 } from "./services/auth";
 
+import {
+  getTimestamp,
+  getDateKey,
+  formatDateTime,
+  isOverdue as isDeadlineOverdue,
+  getReturnCompliance as calculateReturnCompliance,
+} from "./utils/dates";
+
 // =====================================================
 // PLANS ARCHIVE
 // APPLICATION CONFIGURATION
 // =====================================================
+
+const REFRESH_INTERVAL = 30000;
 
 const MENU_ITEMS = [
   {
@@ -134,21 +145,14 @@ const ROLE_NAMES = {
   operator: "Planotecario",
 };
 
-const TIME_ZONE = "America/Bogota";
-const REFRESH_INTERVAL = 30000;
-
-const DATE_FORMATTER = new Intl.DateTimeFormat("es-CO", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: TIME_ZONE,
-});
-
-const DATE_KEY_FORMATTER = new Intl.DateTimeFormat("en-CA", {
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  timeZone: TIME_ZONE,
-});
+const COLORS = {
+  primary: "#2563eb",
+  operator: "#0f766e",
+  success: "#15803d",
+  warning: "#b45309",
+  danger: "#b91c1c",
+  neutral: "#64748b",
+};
 
 // =====================================================
 // ROLE AND PERMISSION HELPERS
@@ -162,11 +166,10 @@ function canOperateSystem(user) {
 }
 
 function canAccessPage(item, user) {
-  if (!item) {
-    return false;
-  }
-
-  return !item.private || canOperateSystem(user);
+  return Boolean(
+    item &&
+    (!item.private || canOperateSystem(user))
+  );
 }
 
 function getRoleName(user) {
@@ -174,7 +177,9 @@ function getRoleName(user) {
     return "Visitante";
   }
 
-  return ROLE_NAMES[user.role] || "Usuario";
+  return Object.hasOwn(ROLE_NAMES, user.role)
+    ? ROLE_NAMES[user.role]
+    : "Usuario";
 }
 
 function getVisibleMenu(user) {
@@ -226,7 +231,13 @@ function getVisibleMenu(user) {
 // =====================================================
 
 function getRecords(value) {
-  return Array.isArray(value) ? value : [];
+  if (Array.isArray(value)) {
+    return value;
+  }
+
+  return Array.isArray(value?.data)
+    ? value.data
+    : [];
 }
 
 function getNumber(value) {
@@ -237,54 +248,46 @@ function getNumber(value) {
     : 0;
 }
 
-function getTimestamp(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    value === ""
-  ) {
-    return null;
-  }
+function getUnits(value) {
+  const number = Number(value);
 
-  const timestamp = new Date(value).getTime();
+  return Number.isSafeInteger(number) && number >= 0
+    ? number
+    : 0;
+}
 
-  return Number.isFinite(timestamp)
-    ? timestamp
-    : null;
+function isActiveRecord(record) {
+  return (
+    record?.is_active === true ||
+    record?.is_active === 1 ||
+    record?.is_active === "1"
+  );
 }
 
 function formatDate(value) {
-  const timestamp = getTimestamp(value);
-
-  return timestamp === null
-    ? "—"
-    : DATE_FORMATTER.format(new Date(timestamp));
+  return formatDateTime(value, "—");
 }
 
-function getDateKey(value) {
-  const timestamp = getTimestamp(value);
+function getErrorMessage(error, fallback) {
+  return (
+    typeof error?.message === "string" &&
+    error.message.trim()
+  )
+    ? error.message
+    : fallback;
+}
 
-  if (timestamp === null) {
-    return "";
-  }
+function isAuthenticationError(error) {
+  return Number(error?.status) === 401;
+}
 
-  const parts = DATE_KEY_FORMATTER.formatToParts(
-    new Date(timestamp)
+function isValidUser(user) {
+  return Boolean(
+    user &&
+    typeof user === "object" &&
+    Number.isSafeInteger(Number(user.id)) &&
+    Number(user.id) > 0
   );
-
-  const year = parts.find(
-    (part) => part.type === "year"
-  )?.value;
-
-  const month = parts.find(
-    (part) => part.type === "month"
-  )?.value;
-
-  const day = parts.find(
-    (part) => part.type === "day"
-  )?.value;
-
-  return `${year}-${month}-${day}`;
 }
 
 // =====================================================
@@ -293,30 +296,27 @@ function getDateKey(value) {
 
 function isReturned(loan) {
   return Boolean(
-    loan.loan_return ||
-    loan.loanReturn ||
-    loan.returned_at ||
-    loan.return
+    loan?.loan_return ||
+    loan?.loanReturn ||
+    loan?.returned_at ||
+    loan?.return
   );
 }
 
 function getReturnDate(loan) {
   return (
-    loan.loan_return?.returned_at ||
-    loan.loanReturn?.returned_at ||
-    loan.returned_at ||
-    loan.return?.returned_at ||
+    loan?.loan_return?.returned_at ||
+    loan?.loanReturn?.returned_at ||
+    loan?.returned_at ||
+    loan?.return?.returned_at ||
     null
   );
 }
 
 function isOverdue(loan, currentTime) {
-  const dueDate = getTimestamp(loan.due_at);
-
   return (
     !isReturned(loan) &&
-    dueDate !== null &&
-    dueDate < currentTime
+    isDeadlineOverdue(loan?.due_at, currentTime)
   );
 }
 
@@ -325,59 +325,59 @@ function getLoanStatus(loan, currentTime) {
     return "Devuelto";
   }
 
-  if (getTimestamp(loan.due_at) === null) {
+  if (getTimestamp(loan?.due_at) === null) {
     return "Sin fecha verificable";
   }
 
-  if (isOverdue(loan, currentTime)) {
-    return "Vencido";
-  }
-
-  return "Activo";
+  return isOverdue(loan, currentTime)
+    ? "Vencido"
+    : "Activo";
 }
 
 function getReturnCompliance(loan) {
-  const returnedAt = getTimestamp(getReturnDate(loan));
-  const dueAt = getTimestamp(loan.due_at);
+  const compliance = calculateReturnCompliance(
+    loan?.due_at,
+    getReturnDate(loan)
+  );
 
-  if (returnedAt === null || dueAt === null) {
-    return "Sin fecha verificable";
-  }
+  const labels = {
+    on_time: "A tiempo",
+    late: "Fuera de plazo",
+    unknown: "Sin fecha verificable",
+  };
 
-  return returnedAt <= dueAt
-    ? "A tiempo"
-    : "Fuera de plazo";
+  return labels[compliance] || labels.unknown;
 }
 
 function getPlanCode(loan) {
   return (
-    loan.plan_code_snapshot ||
-    loan.plan?.code ||
+    loan?.plan_code_snapshot ||
+    loan?.plan?.code ||
     "—"
   );
 }
 
 function getPlanTitle(loan) {
   return (
-    loan.plan_title_snapshot ||
-    loan.plan?.title ||
+    loan?.plan_title_snapshot ||
+    loan?.plan?.title ||
     "Plano sin identificar"
   );
 }
 
 function getEngineerName(loan, engineers) {
   return (
-    loan.engineer?.full_name ||
+    loan?.engineer?.full_name ||
     engineers.find(
       (engineer) =>
-        String(engineer.id) === String(loan.engineer_id)
+        String(engineer.id) === String(loan?.engineer_id)
     )?.full_name ||
     "Ingeniero sin identificar"
   );
 }
 
 // =====================================================
-// STATISTICAL INDICATOR HELPERS
+// INVENTORY AND STATISTICAL HELPERS
 // =====================================================
 
 function getAvailabilityVariant(percentage) {
@@ -397,6 +397,42 @@ function getAvailabilityVariant(percentage) {
   }
 
   return "danger";
+}
+
+function calculateInventory(plans) {
+  const activePlans = plans.filter(isActiveRecord);
+
+  const totalUnits = activePlans.reduce(
+    (total, plan) =>
+      total + getUnits(plan.total_units),
+    0
+  );
+
+  const availableUnits = activePlans.reduce(
+    (total, plan) =>
+      total +
+      Math.min(
+        getUnits(plan.total_units),
+        getUnits(plan.available_units)
+      ),
+    0
+  );
+
+  const unavailableUnits = totalUnits - availableUnits;
+
+  const availabilityPercentage = totalUnits > 0
+    ? Number(
+        ((availableUnits / totalUnits) * 100).toFixed(1)
+      )
+    : null;
+
+  return {
+    activePlans,
+    totalUnits,
+    availableUnits,
+    unavailableUnits,
+    availabilityPercentage,
+  };
 }
 
 // =====================================================
@@ -556,7 +592,7 @@ function PlanInformation({ loan }) {
         style={{
           display: "block",
           marginTop: "4px",
-          color: "#64748b",
+          color: COLORS.neutral,
         }}
       >
         {getPlanTitle(loan)}
@@ -624,7 +660,7 @@ function RecentLoans({
   const recentLoans = [...loans]
     .sort(
       (first, second) =>
-        Number(second.id) - Number(first.id)
+        getNumber(second.id) - getNumber(first.id)
     )
     .slice(0, 5);
 
@@ -685,11 +721,24 @@ function RecentReturns({
 }) {
   const recentReturns = loans
     .filter(isReturned)
-    .sort(
-      (first, second) =>
-        (getTimestamp(getReturnDate(second)) ?? 0) -
-        (getTimestamp(getReturnDate(first)) ?? 0)
-    )
+    .sort((first, second) => {
+      const firstTime = getTimestamp(getReturnDate(first));
+      const secondTime = getTimestamp(getReturnDate(second));
+
+      if (firstTime === null && secondTime === null) {
+        return 0;
+      }
+
+      if (firstTime === null) {
+        return 1;
+      }
+
+      if (secondTime === null) {
+        return -1;
+      }
+
+      return secondTime - firstTime;
+    })
     .slice(0, 5);
 
   return (
@@ -864,7 +913,7 @@ function OperationalAlert({
           backgroundColor: "#f0fdf4",
         }}
       >
-        <h2 style={{ color: "#15803d" }}>
+        <h2 style={{ color: COLORS.success }}>
           ✓ Sin préstamos vencidos
         </h2>
 
@@ -879,8 +928,8 @@ function OperationalAlert({
   const hasOverdue = overdueCount > 0;
 
   const color = hasOverdue
-    ? "#b91c1c"
-    : "#b45309";
+    ? COLORS.danger
+    : COLORS.warning;
 
   return (
     <section
@@ -928,6 +977,31 @@ function OperationalAlert({
 }
 
 // =====================================================
+// REUSABLE INDICATOR GRID
+// =====================================================
+
+function IndicatorGrid({ indicators, label }) {
+  return (
+    <section
+      className="pa-stats-grid"
+      aria-label={label}
+    >
+      {indicators.map((indicator) => (
+        <StatCard
+          key={indicator.title}
+          title={indicator.title}
+          value={indicator.value}
+          description={indicator.description}
+          icon={indicator.icon}
+          unit={indicator.unit}
+          variant={indicator.variant}
+        />
+      ))}
+    </section>
+  );
+}
+
+// =====================================================
 // ADMINISTRATIVE AND PUBLIC DASHBOARD
 // =====================================================
 
@@ -937,17 +1011,27 @@ function Dashboard({
   canOperate,
   canManagePlans,
   onNavigate,
+  onRefresh,
 }) {
-  const {
-    plans,
-    categories,
-    engineers,
-    loans,
-  } = data;
+  const plans = getRecords(data.plans);
+  const categories = getRecords(data.categories);
+
+  const engineers = canOperate
+    ? getRecords(data.engineers)
+    : [];
+
+  const loans = canOperate
+    ? getRecords(data.loans)
+    : [];
 
   const [currentTime, setCurrentTime] = useState(
     () => Date.now()
   );
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState("");
+
+  const refreshRef = useRef(false);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -959,47 +1043,11 @@ function Dashboard({
     };
   }, []);
 
-  // ===================================================
-  // INVENTORY STATISTICS
-  // ===================================================
+  // Inventory statistics.
 
-  const activePlans = plans.filter(
-    (plan) => plan.is_active
-  );
+  const inventory = calculateInventory(plans);
 
-  const totalUnits = activePlans.reduce(
-    (total, plan) =>
-      total + getNumber(plan.total_units),
-    0
-  );
-
-  const availableUnits = activePlans.reduce(
-    (total, plan) =>
-      total + getNumber(plan.available_units),
-    0
-  );
-
-  const unavailableUnits = activePlans.reduce(
-    (total, plan) =>
-      total +
-      Math.max(
-        0,
-        getNumber(plan.total_units) -
-          getNumber(plan.available_units)
-      ),
-    0
-  );
-
-  const availabilityPercentage =
-    totalUnits > 0
-      ? Number(
-          ((availableUnits / totalUnits) * 100).toFixed(1)
-        )
-      : null;
-
-  // ===================================================
-  // OPERATIONAL STATISTICS
-  // ===================================================
+  // Operational statistics.
 
   const activeLoans = loans.filter(
     (loan) => !isReturned(loan)
@@ -1016,7 +1064,7 @@ function Dashboard({
   const returnedLoans = loans.filter(isReturned);
 
   const activeEngineers = engineers.filter(
-    (engineer) => engineer.is_active
+    isActiveRecord
   );
 
   const today = getDateKey(currentTime);
@@ -1029,42 +1077,42 @@ function Dashboard({
     (loan) => getDateKey(loan.loaned_at) === today
   );
 
-  // ===================================================
-  // INVENTORY INDICATORS
-  // ===================================================
+  // Inventory indicators.
 
   const inventoryIndicators = [
     {
       title: "Planos registrados",
-      value: activePlans.length,
+      value: inventory.activePlans.length,
       description: "Referencias activas",
       icon: "▤",
       variant: "info",
     },
     {
       title: "Unidades totales",
-      value: totalUnits,
+      value: inventory.totalUnits,
       description: "Inventario documental activo",
       icon: "▦",
       variant: "neutral",
     },
     {
       title: "Unidades disponibles",
-      value: availableUnits,
+      value: inventory.availableUnits,
       description: "Disponibles para préstamo",
       icon: "✓",
-      variant: availableUnits > 0
-        ? "success"
-        : "warning",
+      variant:
+        inventory.availableUnits > 0
+          ? "success"
+          : "warning",
     },
     {
       title: "Unidades no disponibles",
-      value: unavailableUnits,
+      value: inventory.unavailableUnits,
       description: "Unidades de planos activos no disponibles",
       icon: "⇄",
-      variant: unavailableUnits > 0
-        ? "warning"
-        : "success",
+      variant:
+        inventory.unavailableUnits > 0
+          ? "warning"
+          : "success",
     },
     {
       title: "Categorías",
@@ -1075,19 +1123,17 @@ function Dashboard({
     },
     {
       title: "Disponibilidad",
-      value: availabilityPercentage,
+      value: inventory.availabilityPercentage,
       unit: "%",
       description: "Porcentaje del inventario activo",
       icon: "%",
       variant: getAvailabilityVariant(
-        availabilityPercentage
+        inventory.availabilityPercentage
       ),
     },
   ];
 
-  // ===================================================
-  // PRIVATE OPERATIONAL INDICATORS
-  // ===================================================
+  // Private operational indicators.
 
   const operationalIndicators = [
     {
@@ -1102,9 +1148,10 @@ function Dashboard({
       value: activeLoans.length,
       description: "Pendientes de devolución",
       icon: "⇄",
-      variant: activeLoans.length > 0
-        ? "warning"
-        : "success",
+      variant:
+        activeLoans.length > 0
+          ? "warning"
+          : "success",
     },
     {
       title: "Préstamos vencidos",
@@ -1160,9 +1207,34 @@ function Dashboard({
     },
   ];
 
-  // ===================================================
-  // DASHBOARD INTERFACE
-  // ===================================================
+  async function refreshDashboard() {
+    if (
+      refreshRef.current ||
+      typeof onRefresh !== "function"
+    ) {
+      return;
+    }
+
+    refreshRef.current = true;
+
+    setRefreshing(true);
+    setRefreshError("");
+
+    try {
+      await onRefresh();
+      setCurrentTime(Date.now());
+    } catch (error) {
+      setRefreshError(
+        getErrorMessage(
+          error,
+          "No fue posible actualizar el panel."
+        )
+      );
+    } finally {
+      refreshRef.current = false;
+      setRefreshing(false);
+    }
+  }
 
   return (
     <>
@@ -1203,27 +1275,35 @@ function Dashboard({
         </button>
       </section>
 
+      {refreshError && (
+        <ErrorMessage
+          message={refreshError}
+          onRetry={refreshDashboard}
+          onDismiss={() => setRefreshError("")}
+          loading={refreshing}
+        />
+      )}
+
       <SectionHeader
         title="Resumen del inventario"
         description="Indicadores de disponibilidad documental."
+        actionLabel={
+          refreshing
+            ? "Actualizando..."
+            : "Actualizar información"
+        }
+        onAction={
+          typeof onRefresh === "function"
+            ? refreshDashboard
+            : undefined
+        }
+        disabled={refreshing}
       />
 
-      <section
-        className="pa-stats-grid"
-        aria-label="Indicadores de inventario"
-      >
-        {inventoryIndicators.map((indicator) => (
-          <StatCard
-            key={indicator.title}
-            title={indicator.title}
-            value={indicator.value}
-            description={indicator.description}
-            icon={indicator.icon}
-            unit={indicator.unit}
-            variant={indicator.variant}
-          />
-        ))}
-      </section>
+      <IndicatorGrid
+        indicators={inventoryIndicators}
+        label="Indicadores de inventario"
+      />
 
       {canOperate && (
         <>
@@ -1232,21 +1312,10 @@ function Dashboard({
             description="Seguimiento de préstamos, devoluciones e ingenieros."
           />
 
-          <section
-            className="pa-stats-grid"
-            aria-label="Indicadores operativos"
-          >
-            {operationalIndicators.map((indicator) => (
-              <StatCard
-                key={indicator.title}
-                title={indicator.title}
-                value={indicator.value}
-                description={indicator.description}
-                icon={indicator.icon}
-                variant={indicator.variant}
-              />
-            ))}
-          </section>
+          <IndicatorGrid
+            indicators={operationalIndicators}
+            label="Indicadores operativos"
+          />
 
           <OperationalAlert
             overdueCount={overdueLoans.length}
@@ -1315,32 +1384,16 @@ function Categories({ categories, plans }) {
         {categories.map((category) => {
           const categoryPlans = plans.filter(
             (plan) =>
-              plan.is_active &&
+              isActiveRecord(plan) &&
               String(plan.category_id) === String(category.id)
           );
 
-          const totalUnits = categoryPlans.reduce(
-            (total, plan) =>
-              total + getNumber(plan.total_units),
-            0
-          );
-
-          const availableUnits = categoryPlans.reduce(
-            (total, plan) =>
-              total + getNumber(plan.available_units),
-            0
+          const inventory = calculateInventory(
+            categoryPlans
           );
 
           const percentage =
-            totalUnits > 0
-              ? Math.min(
-                  100,
-                  Math.max(
-                    0,
-                    (availableUnits / totalUnits) * 100
-                  )
-                )
-              : null;
+            inventory.availabilityPercentage;
 
           return (
             <div
@@ -1355,11 +1408,15 @@ function Categories({ categories, plans }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <strong>{category.name}</strong>
 
-                <p>{categoryPlans.length} planos activos</p>
+                <p>
+                  {categoryPlans.length} planos activos
+                </p>
 
                 <small>
-                  {availableUnits} de {totalUnits} unidades
-                  disponibles
+                  {inventory.availableUnits}
+                  {" de "}
+                  {inventory.totalUnits}
+                  {" unidades disponibles"}
                 </small>
 
                 {percentage !== null && (
@@ -1374,10 +1431,10 @@ function Categories({ categories, plans }) {
                       marginTop: "12px",
                       accentColor:
                         percentage >= 80
-                          ? "#15803d"
+                          ? COLORS.success
                           : percentage >= 40
-                            ? "#b45309"
-                            : "#b91c1c",
+                            ? COLORS.warning
+                            : COLORS.danger,
                     }}
                   />
                 )}
@@ -1388,7 +1445,9 @@ function Categories({ categories, plans }) {
       </div>
 
       {categories.length === 0 && (
-        <p>No hay categorías registradas.</p>
+        <p role="status">
+          No hay categorías registradas.
+        </p>
       )}
     </section>
   );
@@ -1402,10 +1461,19 @@ function PlanForm({
   categories,
   onCancel,
   onCreated,
+  onSessionExpired,
+  onRefresh,
 }) {
-  const [form, setForm] = useState({ ...EMPTY_PLAN });
+  const [form, setForm] = useState({
+    ...EMPTY_PLAN,
+  });
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [refreshRequired, setRefreshRequired] =
+    useState(false);
+
+  const savingRef = useRef(false);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -1418,21 +1486,65 @@ function PlanForm({
     setError("");
   }
 
-  async function handleSubmit(event) {
-    event.preventDefault();
-
-    if (saving) {
+  async function synchronizeInventory() {
+    if (
+      savingRef.current ||
+      typeof onRefresh !== "function"
+    ) {
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     setError("");
 
     try {
+      await onRefresh();
+
+      setRefreshRequired(false);
+    } catch (err) {
+      setError(
+        getErrorMessage(
+          err,
+          "No fue posible sincronizar el inventario."
+        )
+      );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+
+    if (
+      savingRef.current ||
+      refreshRequired
+    ) {
+      return;
+    }
+
+    savingRef.current = true;
+
+    setSaving(true);
+    setError("");
+
+    const currentToken = getToken();
+
+    let requestStarted = false;
+
+    try {
+      if (!currentToken) {
+        onSessionExpired?.();
+        return;
+      }
+
       const payload = {
         code: form.code.trim(),
         title: form.title.trim(),
-        description: form.description.trim(),
+        description:
+          form.description.trim() || null,
         category_id: Number(form.category_id),
         total_units: Number(form.total_units),
       };
@@ -1456,7 +1568,7 @@ function PlanForm({
       }
 
       if (
-        !Number.isInteger(payload.category_id) ||
+        !Number.isSafeInteger(payload.category_id) ||
         payload.category_id <= 0 ||
         !categories.some(
           (category) =>
@@ -1469,8 +1581,8 @@ function PlanForm({
       }
 
       if (
-        form.total_units === "" ||
-        !Number.isInteger(payload.total_units) ||
+        String(form.total_units).trim() === "" ||
+        !Number.isSafeInteger(payload.total_units) ||
         payload.total_units < 0
       ) {
         throw new Error(
@@ -1478,10 +1590,16 @@ function PlanForm({
         );
       }
 
+      requestStarted = true;
+
       const result = await apiRequest("/plans", {
         method: "POST",
         body: JSON.stringify(payload),
       });
+
+      if (currentToken !== getToken()) {
+        return;
+      }
 
       if (!result?.data?.id) {
         throw new Error(
@@ -1491,11 +1609,37 @@ function PlanForm({
 
       await onCreated(result.data);
     } catch (err) {
+      if (currentToken !== getToken()) {
+        return;
+      }
+
+      if (isAuthenticationError(err)) {
+        onSessionExpired?.();
+        return;
+      }
+
+      const status = Number(err?.status || 0);
+
+      if (
+        requestStarted &&
+        (
+          status === 0 ||
+          status === 408 ||
+          status === 409 ||
+          status >= 500
+        )
+      ) {
+        setRefreshRequired(true);
+      }
+
       setError(
-        err?.message ||
+        getErrorMessage(
+          err,
           "No fue posible registrar el plano."
+        )
       );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -1512,6 +1656,36 @@ function PlanForm({
           Completa la información del nuevo documento.
         </p>
       </div>
+
+      {refreshRequired && (
+        <div
+          role="alert"
+          style={{
+            padding: "16px",
+            borderRadius: "10px",
+            backgroundColor: "#fffbeb",
+            color: COLORS.warning,
+            marginBottom: "16px",
+          }}
+        >
+          <p>
+            No se pudo confirmar el estado de la operación.
+            Actualiza el inventario y verifica si el plano
+            ya existe antes de volver a registrarlo.
+          </p>
+
+          <button
+            type="button"
+            className="pa-secondary-button"
+            disabled={saving}
+            onClick={synchronizeInventory}
+          >
+            {saving
+              ? "Actualizando..."
+              : "Sincronizar inventario"}
+          </button>
+        </div>
+      )}
 
       <form
         className="pa-create-form"
@@ -1632,9 +1806,15 @@ function PlanForm({
           <button
             type="submit"
             className="pa-primary-button"
-            disabled={saving || categories.length === 0}
+            disabled={
+              saving ||
+              refreshRequired ||
+              categories.length === 0
+            }
           >
-            {saving ? "Guardando..." : "Guardar plano"}
+            {saving
+              ? "Guardando..."
+              : "Guardar plano"}
           </button>
         </div>
       </form>
@@ -1664,8 +1844,8 @@ function Sidebar({
           aria-hidden="true"
           style={{
             backgroundColor: isOperator
-              ? "#0f766e"
-              : "#2563eb",
+              ? COLORS.operator
+              : COLORS.primary,
           }}
         >
           ▤
@@ -1711,7 +1891,7 @@ function AccountActions({
   const isOperator = user?.role === "operator";
 
   const accountColor = isOperator
-    ? "#0f766e"
+    ? COLORS.operator
     : "#1d4ed8";
 
   const accountBackground = isOperator
@@ -1833,7 +2013,7 @@ function AccountActions({
                 width: "7px",
                 height: "7px",
                 borderRadius: "50%",
-                backgroundColor: "#64748b",
+                backgroundColor: COLORS.neutral,
               }}
             />
 
@@ -1906,7 +2086,10 @@ function Topbar({
 // APPLICATION ERROR COMPONENT
 // =====================================================
 
-function ApplicationError({ onRetry }) {
+function ApplicationError({
+  onRetry,
+  loading = false,
+}) {
   return (
     <section className="pa-panel">
       <h2>Información no disponible</h2>
@@ -1920,10 +2103,63 @@ function ApplicationError({ onRetry }) {
         type="button"
         className="pa-primary-button"
         onClick={onRetry}
+        disabled={loading}
       >
-        Intentar nuevamente
+        {loading
+          ? "Cargando..."
+          : "Intentar nuevamente"}
       </button>
     </section>
+  );
+}
+
+// =====================================================
+// SESSION RECOVERY COMPONENT
+// =====================================================
+
+function SessionRecovery({
+  error,
+  onRetry,
+  onContinue,
+}) {
+  return (
+    <div className="pa-login-page">
+      <section
+        className="pa-panel"
+        style={{
+          width: "min(100%, 480px)",
+          margin: "auto",
+        }}
+      >
+        <h2>No fue posible verificar la sesión</h2>
+
+        <p>
+          Comprueba la conexión con el servidor.
+          Tu sesión no se eliminará automáticamente
+          por un fallo temporal de comunicación.
+        </p>
+
+        <ErrorMessage message={error} />
+
+        <div className="pa-form-actions">
+          <button
+            type="button"
+            className="pa-primary-button"
+            onClick={onRetry}
+          >
+            Reintentar conexión
+          </button>
+
+          <button
+            type="button"
+            className="pa-secondary-button"
+            onClick={onContinue}
+          >
+            Continuar como visitante
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -1939,8 +2175,11 @@ export default function App() {
   const [restoringSession, setRestoringSession] =
     useState(() => Boolean(getToken()));
 
-  const [showLogin, setShowLogin] = useState(false);
+  const [sessionError, setSessionError] = useState("");
+  const [sessionNotice, setSessionNotice] = useState("");
+  const [sessionRevision, setSessionRevision] = useState(0);
 
+  const [showLogin, setShowLogin] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   // Navigation state.
@@ -1950,35 +2189,30 @@ export default function App() {
   // Application data.
 
   const [data, setData] = useState(EMPTY_DATA);
-
   const [loading, setLoading] = useState(true);
-
   const [dataReady, setDataReady] = useState(false);
-
   const [error, setError] = useState("");
-
   const [revision, setRevision] = useState(0);
 
   // Interface state.
 
   const [showPlanForm, setShowPlanForm] = useState(false);
-
   const [successMessage, setSuccessMessage] = useState("");
 
-  // ===================================================
-  // ROLE PERMISSIONS
-  // ===================================================
+  // Request lifecycle management.
+
+  const requestRef = useRef(null);
+  const requestVersionRef = useRef(0);
+  const logoutRef = useRef(false);
+
+  // Role permissions.
 
   const authenticated = Boolean(user);
-
   const isAdmin = user?.role === "admin";
-
   const isOperator = user?.role === "operator";
 
   const canManagePlans = isAdmin;
-
   const canOperate = canOperateSystem(user);
-
   const roleName = getRoleName(user);
 
   // ===================================================
@@ -1986,7 +2220,9 @@ export default function App() {
   // ===================================================
 
   useEffect(() => {
-    if (!getToken()) {
+    const currentToken = getToken();
+
+    if (!currentToken) {
       return;
     }
 
@@ -1994,14 +2230,50 @@ export default function App() {
 
     getCurrentUser()
       .then((authenticatedUser) => {
-        if (active) {
-          setUser(authenticatedUser);
+        if (
+          !active ||
+          currentToken !== getToken()
+        ) {
+          return;
         }
+
+        if (!isValidUser(authenticatedUser)) {
+          throw new Error(
+            "El servidor no devolvió una sesión válida."
+          );
+        }
+
+        setUser(authenticatedUser);
+        setSessionError("");
+        setSessionNotice("");
       })
-      .catch(() => {
-        if (active) {
+      .catch((err) => {
+        if (
+          !active ||
+          currentToken !== getToken()
+        ) {
+          return;
+        }
+
+        setUser(null);
+
+        if (isAuthenticationError(err)) {
           clearToken();
-          setUser(null);
+
+          setSessionError("");
+
+          setSessionNotice(
+            "Tu sesión ha expirado. Inicia sesión nuevamente."
+          );
+
+          setShowLogin(true);
+        } else {
+          setSessionError(
+            getErrorMessage(
+              err,
+              "No fue posible verificar la sesión."
+            )
+          );
         }
       })
       .finally(() => {
@@ -2013,14 +2285,18 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [sessionRevision]);
 
   // ===================================================
   // SYNCHRONIZE APPLICATION DATA
   // ===================================================
 
   useEffect(() => {
-    if (restoringSession) {
+    if (
+      restoringSession ||
+      sessionError ||
+      loggingOut
+    ) {
       return;
     }
 
@@ -2028,29 +2304,43 @@ export default function App() {
 
     const currentToken = getToken();
 
+    const requestVersion =
+      ++requestVersionRef.current;
+
+    requestRef.current?.abort();
+
+    requestRef.current = controller;
+
     loadApplicationData(
       canOperate,
       controller.signal
     )
       .then((result) => {
         if (
-          !controller.signal.aborted &&
-          currentToken === getToken()
-        ) {
-          setData(result);
-          setDataReady(true);
-          setError("");
-        }
-      })
-      .catch((err) => {
-        if (
           controller.signal.aborted ||
+          requestVersion !== requestVersionRef.current ||
           currentToken !== getToken()
         ) {
           return;
         }
 
-        if (err?.status === 401 && currentToken) {
+        setData(result);
+        setDataReady(true);
+        setError("");
+      })
+      .catch((err) => {
+        if (
+          controller.signal.aborted ||
+          requestVersion !== requestVersionRef.current ||
+          currentToken !== getToken()
+        ) {
+          return;
+        }
+
+        if (
+          isAuthenticationError(err) &&
+          currentToken
+        ) {
           clearToken();
 
           setUser(null);
@@ -2061,82 +2351,215 @@ export default function App() {
           setSuccessMessage("");
           setShowLogin(true);
           setLoading(true);
+          setError("");
 
-          setError(
+          setSessionNotice(
             "Tu sesión ha expirado. Inicia sesión nuevamente."
           );
+
+          setRevision((current) => current + 1);
 
           return;
         }
 
         setError(
-          err?.message ||
+          getErrorMessage(
+            err,
             "No fue posible cargar la información."
+          )
         );
       })
       .finally(() => {
         if (
           !controller.signal.aborted &&
+          requestVersion === requestVersionRef.current &&
           currentToken === getToken()
         ) {
           setLoading(false);
+        }
+
+        if (requestRef.current === controller) {
+          requestRef.current = null;
         }
       });
 
     return () => {
       controller.abort();
+
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+      }
     };
   }, [
     authenticated,
     canOperate,
     restoringSession,
+    sessionError,
+    loggingOut,
     revision,
   ]);
+
+  // Abort pending requests when the application unmounts.
+
+  useEffect(() => {
+    return () => {
+      requestRef.current?.abort();
+      requestVersionRef.current += 1;
+    };
+  }, []);
+
+  // ===================================================
+  // REQUEST INVALIDATION
+  // ===================================================
+
+  function invalidateRequests() {
+    requestVersionRef.current += 1;
+
+    requestRef.current?.abort();
+    requestRef.current = null;
+  }
+
+  // ===================================================
+  // RESET AUTHENTICATION STATE
+  // ===================================================
+
+  function resetSession({
+    openLogin = false,
+    notice = "",
+  } = {}) {
+    invalidateRequests();
+
+    clearToken();
+
+    setUser(null);
+    setData(EMPTY_DATA);
+    setDataReady(false);
+    setPage("dashboard");
+    setShowPlanForm(false);
+    setSuccessMessage("");
+    setError("");
+    setSessionError("");
+    setSessionNotice(notice);
+    setShowLogin(openLogin);
+    setRestoringSession(false);
+    setLoading(true);
+
+    setRevision((current) => current + 1);
+  }
+
+  function handleSessionExpired() {
+    resetSession({
+      openLogin: true,
+      notice:
+        "Tu sesión ha expirado. Inicia sesión nuevamente.",
+    });
+  }
+
+  // ===================================================
+  // SESSION RECOVERY HANDLERS
+  // ===================================================
+
+  function retrySession() {
+    if (!getToken()) {
+      resetSession({
+        openLogin: true,
+      });
+
+      return;
+    }
+
+    setSessionError("");
+    setRestoringSession(true);
+
+    setSessionRevision(
+      (current) => current + 1
+    );
+  }
+
+  function continueAsGuest() {
+    resetSession();
+  }
 
   // ===================================================
   // REFRESH APPLICATION DATA
   // ===================================================
 
   async function refreshData() {
+    if (logoutRef.current) {
+      throw new Error(
+        "La sesión se está cerrando."
+      );
+    }
+
     const currentToken = getToken();
+
+    if (canOperate && !currentToken) {
+      handleSessionExpired();
+
+      throw new Error(
+        "Tu sesión ha expirado."
+      );
+    }
+
+    invalidateRequests();
+
+    const controller = new AbortController();
+
+    const requestVersion =
+      ++requestVersionRef.current;
+
+    requestRef.current = controller;
 
     setError("");
 
     try {
-      const result = await loadApplicationData(canOperate);
+      const result = await loadApplicationData(
+        canOperate,
+        controller.signal
+      );
 
-      if (currentToken !== getToken()) {
+      if (
+        controller.signal.aborted ||
+        requestVersion !== requestVersionRef.current ||
+        currentToken !== getToken()
+      ) {
         throw new Error(
-          "La sesión cambió durante la actualización."
+          "La actualización fue reemplazada por una solicitud más reciente."
         );
       }
 
       setData(result);
       setDataReady(true);
+      setLoading(false);
 
       return result;
     } catch (err) {
-      if (currentToken === getToken()) {
-        setError(
-          err?.message ||
-            "No fue posible actualizar la información."
-        );
+      const isCurrentRequest =
+        !controller.signal.aborted &&
+        requestVersion === requestVersionRef.current &&
+        currentToken === getToken();
 
-        if (err?.status === 401 && currentToken) {
-          clearToken();
-
-          setUser(null);
-          setData(EMPTY_DATA);
-          setDataReady(false);
-          setPage("dashboard");
-          setShowPlanForm(false);
-          setSuccessMessage("");
-          setShowLogin(true);
-          setLoading(true);
+      if (isCurrentRequest) {
+        if (
+          isAuthenticationError(err) &&
+          currentToken
+        ) {
+          handleSessionExpired();
+        } else {
+          setError(
+            getErrorMessage(
+              err,
+              "No fue posible actualizar la información."
+            )
+          );
         }
       }
 
       throw err;
+    } finally {
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+      }
     }
   }
 
@@ -2145,6 +2568,12 @@ export default function App() {
   // ===================================================
 
   function retryLoad() {
+    if (logoutRef.current) {
+      return;
+    }
+
+    invalidateRequests();
+
     setLoading(true);
     setError("");
 
@@ -2160,7 +2589,10 @@ export default function App() {
       (item) => item.id === nextPage
     );
 
-    if (!destination || loggingOut) {
+    if (
+      !destination ||
+      logoutRef.current
+    ) {
       return;
     }
 
@@ -2191,6 +2623,21 @@ export default function App() {
   // ===================================================
 
   function handleLogin(authenticatedUser) {
+    if (
+      !isValidUser(authenticatedUser) ||
+      !getToken()
+    ) {
+      resetSession({
+        openLogin: true,
+        notice:
+          "No fue posible establecer una sesión válida.",
+      });
+
+      return;
+    }
+
+    invalidateRequests();
+
     setUser(authenticatedUser);
     setShowLogin(false);
     setPage("dashboard");
@@ -2198,8 +2645,12 @@ export default function App() {
     setDataReady(false);
     setLoading(true);
     setError("");
+    setSessionError("");
+    setSessionNotice("");
     setSuccessMessage("");
     setShowPlanForm(false);
+
+    setRevision((current) => current + 1);
   }
 
   // ===================================================
@@ -2207,28 +2658,30 @@ export default function App() {
   // ===================================================
 
   async function handleLogout() {
-    if (loggingOut) {
+    if (logoutRef.current) {
       return;
     }
 
+    logoutRef.current = true;
+
+    invalidateRequests();
+
     setLoggingOut(true);
+
+    let logoutFailed = false;
 
     try {
       await logout();
-    } catch (err) {
-      console.error("Logout request failed:", err);
+    } catch {
+      logoutFailed = true;
     } finally {
-      clearToken();
+      resetSession({
+        notice: logoutFailed
+          ? "La sesión local se cerró, pero el servidor no confirmó la revocación del acceso."
+          : "",
+      });
 
-      setUser(null);
-      setData(EMPTY_DATA);
-      setDataReady(false);
-      setShowLogin(false);
-      setShowPlanForm(false);
-      setSuccessMessage("");
-      setError("");
-      setPage("dashboard");
-      setLoading(true);
+      logoutRef.current = false;
       setLoggingOut(false);
     }
   }
@@ -2238,6 +2691,13 @@ export default function App() {
   // ===================================================
 
   async function handlePlanCreated(plan) {
+    if (
+      logoutRef.current ||
+      !getToken()
+    ) {
+      return;
+    }
+
     setShowPlanForm(false);
 
     setSuccessMessage(
@@ -2247,8 +2707,8 @@ export default function App() {
     try {
       await refreshData();
     } catch {
-      // The plan was successfully created.
-      // Refresh errors are displayed separately.
+      // The plan was created successfully.
+      // Synchronization errors are handled separately.
     }
   }
 
@@ -2263,7 +2723,8 @@ export default function App() {
     visibleMenu[0];
 
   const isProfilePage =
-    currentPage.id === "profile" && canOperate;
+    currentPage.id === "profile" &&
+    canOperate;
 
   // ===================================================
   // SESSION LOADING SCREEN
@@ -2277,6 +2738,20 @@ export default function App() {
           description="Comprobando los permisos de acceso."
         />
       </div>
+    );
+  }
+
+  // ===================================================
+  // SESSION RECOVERY SCREEN
+  // ===================================================
+
+  if (sessionError && !user) {
+    return (
+      <SessionRecovery
+        error={sessionError}
+        onRetry={retrySession}
+        onContinue={continueAsGuest}
+      />
     );
   }
 
@@ -2295,7 +2770,23 @@ export default function App() {
           ← Volver al panel
         </button>
 
-        <Login onLogin={handleLogin} />
+        <div
+          style={{
+            width: "100%",
+            maxWidth: "480px",
+            margin: "auto",
+          }}
+        >
+          {sessionNotice && (
+            <ErrorMessage
+              message={sessionNotice}
+              variant="warning"
+              onDismiss={() => setSessionNotice("")}
+            />
+          )}
+
+          <Login onLogin={handleLogin} />
+        </div>
       </div>
     );
   }
@@ -2310,7 +2801,7 @@ export default function App() {
         menu={visibleMenu}
         currentPage={currentPage}
         roleName={roleName}
-        role={user?.role}
+        role={user?.role || "guest"}
         disabled={loggingOut}
         onNavigate={navigate}
       />
@@ -2329,10 +2820,20 @@ export default function App() {
         <div className="pa-main-content">
           {/* Application notifications */}
 
+          {sessionNotice && (
+            <ErrorMessage
+              message={sessionNotice}
+              variant="warning"
+              onDismiss={() => setSessionNotice("")}
+            />
+          )}
+
           {error && !isProfilePage && (
             <ErrorMessage
               message={error}
               onRetry={retryLoad}
+              onDismiss={() => setError("")}
+              loading={loading}
             />
           )}
 
@@ -2365,7 +2866,10 @@ export default function App() {
               description="Consultando los datos de Plans Archive."
             />
           ) : !dataReady ? (
-            <ApplicationError onRetry={retryLoad} />
+            <ApplicationError
+              onRetry={retryLoad}
+              loading={loading}
+            />
           ) : (
             <>
               {/* Role-based dashboard */}
@@ -2385,6 +2889,7 @@ export default function App() {
                     canOperate={canOperate}
                     canManagePlans={canManagePlans}
                     onNavigate={navigate}
+                    onRefresh={refreshData}
                   />
                 )
               )}
@@ -2429,6 +2934,8 @@ export default function App() {
                       categories={data.categories}
                       onCancel={() => setShowPlanForm(false)}
                       onCreated={handlePlanCreated}
+                      onSessionExpired={handleSessionExpired}
+                      onRefresh={refreshData}
                     />
                   )}
 
