@@ -4,6 +4,13 @@ import { apiRequest } from "../../services/auth";
 
 import SearchInput from "../search/SearchInput";
 import StatCard from "../ui/StatCard";
+import ErrorMessage from "../ui/ErrorMessage";
+
+import {
+  getTimestamp,
+  formatDateTime,
+  isOverdue as isDeadlineOverdue,
+} from "../../utils/dates";
 
 // =====================================================
 // PLANS ARCHIVE
@@ -24,12 +31,6 @@ const DEFAULT_FILTERS = {
   status: "all",
 };
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("es-CO", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "America/Bogota",
-});
-
 const NUMBER_FORMATTER = new Intl.NumberFormat("es-CO");
 
 const STATUS_OPTIONS = [
@@ -41,12 +42,45 @@ const STATUS_OPTIONS = [
   { value: "unknown", label: "Sin fecha límite válida" },
 ];
 
+const LOAN_STATUS = {
+  returned: {
+    value: "returned",
+    label: "Devuelto",
+    color: "#15803d",
+    background: "#dcfce7",
+  },
+  unknown: {
+    value: "unknown",
+    label: "Fecha no disponible",
+    color: "#475569",
+    background: "#f1f5f9",
+  },
+  overdue: {
+    value: "overdue",
+    label: "Vencido",
+    color: "#b91c1c",
+    background: "#fee2e2",
+  },
+  active: {
+    value: "active",
+    label: "Activo",
+    color: "#0369a1",
+    background: "#e0f2fe",
+  },
+};
+
 // =====================================================
 // GENERAL DATA HELPERS
 // =====================================================
 
 function getRecords(value) {
-  return Array.isArray(value) ? value : [];
+  return Array.isArray(value)
+    ? value.filter(
+        (record) =>
+          record !== null &&
+          typeof record === "object"
+      )
+    : [];
 }
 
 function normalizeText(value) {
@@ -61,31 +95,43 @@ function formatNumber(value) {
   return NUMBER_FORMATTER.format(value);
 }
 
-function getTimestamp(value) {
-  if (!value) {
-    return null;
-  }
-
-  const timestamp = new Date(value).getTime();
-
-  return Number.isFinite(timestamp)
-    ? timestamp
-    : null;
-}
-
 function formatDate(value) {
-  const timestamp = getTimestamp(value);
-
-  return timestamp === null
-    ? "—"
-    : DATE_FORMATTER.format(timestamp);
+  return formatDateTime(value, "—");
 }
 
 function isActiveRecord(record) {
   return (
-    record.is_active === true ||
-    record.is_active === 1 ||
-    record.is_active === "1"
+    record?.is_active === true ||
+    record?.is_active === 1 ||
+    record?.is_active === "1"
+  );
+}
+
+function hasAvailableUnits(plan) {
+  const availableUnits = Number(
+    plan?.available_units
+  );
+
+  return (
+    Number.isSafeInteger(availableUnits) &&
+    availableUnits > 0
+  );
+}
+
+function isValidIdentifier(value) {
+  const identifier = Number(value);
+
+  return (
+    Number.isSafeInteger(identifier) &&
+    identifier > 0
+  );
+}
+
+function requiresDataRefresh(error) {
+  return (
+    error?.status === 409 ||
+    !error?.status ||
+    error.status >= 500
   );
 }
 
@@ -95,70 +141,54 @@ function isActiveRecord(record) {
 
 function isReturned(loan) {
   return Boolean(
-    loan.loan_return ||
-    loan.loanReturn ||
-    loan.returned_at ||
-    loan.return
+    loan?.loan_return ||
+    loan?.loanReturn ||
+    loan?.returned_at ||
+    loan?.return
   );
 }
 
 function getReturnDate(loan) {
   return (
-    loan.loan_return?.returned_at ||
-    loan.loanReturn?.returned_at ||
-    loan.returned_at ||
-    loan.return?.returned_at ||
+    loan?.loan_return?.returned_at ||
+    loan?.loanReturn?.returned_at ||
+    loan?.returned_at ||
+    loan?.return?.returned_at ||
     null
   );
 }
 
-function isOverdue(loan, currentTime) {
-  if (isReturned(loan)) {
-    return false;
-  }
-
-  const dueDate = getTimestamp(loan.due_at);
-
+function hasUnknownDeadline(loan) {
   return (
-    dueDate !== null &&
-    dueDate < currentTime
+    !isReturned(loan) &&
+    getTimestamp(loan?.due_at) === null
+  );
+}
+
+function isOverdue(loan, currentTime) {
+  return (
+    !isReturned(loan) &&
+    isDeadlineOverdue(
+      loan?.due_at,
+      currentTime
+    )
   );
 }
 
 function getLoanStatus(loan, currentTime) {
   if (isReturned(loan)) {
-    return {
-      value: "returned",
-      label: "Devuelto",
-      color: "#15803d",
-      background: "#dcfce7",
-    };
+    return LOAN_STATUS.returned;
   }
 
-  if (getTimestamp(loan.due_at) === null) {
-    return {
-      value: "unknown",
-      label: "Fecha no disponible",
-      color: "#475569",
-      background: "#f1f5f9",
-    };
+  if (hasUnknownDeadline(loan)) {
+    return LOAN_STATUS.unknown;
   }
 
   if (isOverdue(loan, currentTime)) {
-    return {
-      value: "overdue",
-      label: "Vencido",
-      color: "#b91c1c",
-      background: "#fee2e2",
-    };
+    return LOAN_STATUS.overdue;
   }
 
-  return {
-    value: "active",
-    label: "Activo",
-    color: "#0369a1",
-    background: "#e0f2fe",
-  };
+  return LOAN_STATUS.active;
 }
 
 function getPlanCode(loan) {
@@ -177,23 +207,35 @@ function getPlanTitle(loan) {
   );
 }
 
-function getEngineerName(loan, engineers) {
-  if (loan.engineer?.full_name) {
-    return loan.engineer.full_name;
-  }
-
-  const engineer = engineers.find(
-    (item) =>
-      String(item.id) === String(loan.engineer_id)
+function getEngineer(loan, engineers) {
+  return engineers.find(
+    (engineer) =>
+      String(engineer.id) ===
+      String(loan.engineer_id)
   );
+}
 
-  return engineer?.full_name || "No identificado";
+function getEngineerName(loan, engineers) {
+  return (
+    loan.engineer?.full_name ||
+    getEngineer(loan, engineers)?.full_name ||
+    "No identificado"
+  );
+}
+
+function getEngineerCode(loan, engineers) {
+  return (
+    loan.engineer?.employee_code ||
+    getEngineer(loan, engineers)?.employee_code ||
+    ""
+  );
 }
 
 function getEngineerLoans(loans, engineerId) {
   return loans.filter(
     (loan) =>
-      String(loan.engineer_id) === String(engineerId) &&
+      String(loan.engineer_id) ===
+        String(engineerId) &&
       !isReturned(loan)
   );
 }
@@ -249,7 +291,9 @@ function filterAvailablePlans(plans, search) {
         .join(" ")
     );
 
-    return searchableText.includes(normalizedSearch);
+    return searchableText.includes(
+      normalizedSearch
+    );
   });
 }
 
@@ -267,7 +311,9 @@ function filterActiveEngineers(engineers, search) {
         .join(" ")
     );
 
-    return searchableText.includes(normalizedSearch);
+    return searchableText.includes(
+      normalizedSearch
+    );
   });
 }
 
@@ -290,7 +336,7 @@ function filterLoanHistory(
           getPlanCode(loan),
           getPlanTitle(loan),
           getEngineerName(loan, engineers),
-          loan.engineer?.employee_code,
+          getEngineerCode(loan, engineers),
           loan.category_name_snapshot,
         ]
           .filter(Boolean)
@@ -298,7 +344,9 @@ function filterLoanHistory(
       );
 
       const matchesSearch =
-        searchableText.includes(normalizedSearch);
+        searchableText.includes(
+          normalizedSearch
+        );
 
       const status = getLoanStatus(
         loan,
@@ -417,7 +465,10 @@ function LoanSummary({ statistics }) {
       value: statistics.pending,
       description: "Préstamos todavía abiertos",
       icon: "⇄",
-      variant: "warning",
+      variant:
+        statistics.pending > 0
+          ? "warning"
+          : "success",
     },
     {
       title: "Activos sin vencer",
@@ -434,7 +485,9 @@ function LoanSummary({ statistics }) {
       variant:
         statistics.overdue > 0
           ? "danger"
-          : "success",
+          : statistics.unknown > 0
+            ? "warning"
+            : "success",
     },
     {
       title: "Préstamos devueltos",
@@ -451,7 +504,7 @@ function LoanSummary({ statistics }) {
       value: statistics.unknown,
       description: "Préstamos pendientes de revisión",
       icon: "?",
-      variant: "neutral",
+      variant: "warning",
     });
   }
 
@@ -502,6 +555,7 @@ function OperationalAlert({
 
   return (
     <section
+      role="status"
       style={{
         display: "flex",
         alignItems: "center",
@@ -619,6 +673,7 @@ function SelectedPlanInformation({ plan }) {
 
       <p>
         <strong>Unidades disponibles:</strong>{" "}
+
         <span
           style={{
             color: "#15803d",
@@ -756,7 +811,7 @@ function EngineerCapacity({
           fontWeight: 700,
         }}
       >
-        Cupo restante: {remainingCapacity}
+        Cupos restantes por límite: {remainingCapacity}
       </p>
 
       <small
@@ -934,7 +989,7 @@ function LoanForm({
             role="alert"
           >
             El ingeniero alcanzó el máximo de tres
-            préstamos activos.
+            préstamos pendientes.
           </p>
         )}
 
@@ -944,7 +999,7 @@ function LoanForm({
             role="alert"
           >
             El ingeniero tiene préstamos vencidos.
-            Debe realizar las devoluciones pendientes
+            Debe realizar las devoluciones correspondientes
             antes de solicitar nuevos planos.
           </p>
         )}
@@ -972,6 +1027,20 @@ function LoanForm({
           </p>
         )}
 
+        {availablePlans.length > 0 &&
+          filteredPlans.length === 0 && (
+            <p className="pa-create-full">
+              No se encontraron planos con la búsqueda actual.
+            </p>
+          )}
+
+        {activeEngineers.length > 0 &&
+          filteredEngineers.length === 0 && (
+            <p className="pa-create-full">
+              No se encontraron ingenieros con la búsqueda actual.
+            </p>
+          )}
+
         {/* Business rule information */}
 
         <div
@@ -998,12 +1067,13 @@ function LoanForm({
         </div>
 
         {error && (
-          <p
-            className="pa-create-error pa-create-full"
-            role="alert"
-          >
-            {error}
-          </p>
+          <div className="pa-create-full">
+            <ErrorMessage
+              title="No se pudo registrar el préstamo"
+              message={error}
+              variant="error"
+            />
+          </div>
         )}
 
         {/* Form actions */}
@@ -1309,9 +1379,26 @@ function LoanHistoryTable({
                 </td>
 
                 <td>
-                  {getEngineerName(
-                    loan,
-                    engineers
+                  <strong>
+                    {getEngineerName(
+                      loan,
+                      engineers
+                    )}
+                  </strong>
+
+                  {getEngineerCode(loan, engineers) && (
+                    <small
+                      style={{
+                        display: "block",
+                        marginTop: "4px",
+                        color: "#64748b",
+                      }}
+                    >
+                      {getEngineerCode(
+                        loan,
+                        engineers
+                      )}
+                    </small>
                   )}
                 </td>
 
@@ -1361,7 +1448,10 @@ function LoanHistoryTable({
                       <button
                         type="button"
                         className="pa-secondary-button"
-                        disabled={disabled}
+                        disabled={
+                          disabled ||
+                          !isValidIdentifier(loan.id)
+                        }
                         onClick={() => onReturn(loan)}
                         aria-label={
                           `Registrar devolución del préstamo ${loan.id}`
@@ -1371,7 +1461,7 @@ function LoanHistoryTable({
                           borderColor: "#99f6e4",
                         }}
                       >
-                        {returningId === loan.id
+                        {String(returningId) === String(loan.id)
                           ? "Procesando..."
                           : "Registrar devolución"}
                       </button>
@@ -1579,6 +1669,9 @@ export default function Loans({
   const [success, setSuccess] =
     useState("");
 
+  const [lastUpdated, setLastUpdated] =
+    useState(null);
+
   const operationRef = useRef(false);
 
   const formContainerRef = useRef(null);
@@ -1623,11 +1716,14 @@ export default function Loans({
   const availablePlans = planRecords.filter(
     (plan) =>
       isActiveRecord(plan) &&
-      Number(plan.available_units) > 0
+      hasAvailableUnits(plan) &&
+      isValidIdentifier(plan.id)
   );
 
   const activeEngineers = engineerRecords.filter(
-    isActiveRecord
+    (engineer) =>
+      isActiveRecord(engineer) &&
+      isValidIdentifier(engineer.id)
   );
 
   const filteredPlans = filterAvailablePlans(
@@ -1668,7 +1764,7 @@ export default function Loans({
 
   const selectedEngineerUnknownLoans =
     selectedEngineerLoans.filter(
-      (loan) => getTimestamp(loan.due_at) === null
+      hasUnknownDeadline
     );
 
   const hasReachedLimit =
@@ -1735,6 +1831,17 @@ export default function Loans({
   function handleChange(event) {
     const { name, value } = event.target;
 
+    if (
+      name !== "plan_id" &&
+      name !== "engineer_id"
+    ) {
+      return;
+    }
+
+    if (operationRef.current) {
+      return;
+    }
+
     setForm((current) => ({
       ...current,
       [name]: value,
@@ -1744,6 +1851,10 @@ export default function Loans({
   }
 
   function handlePlanSearch(value) {
+    if (operationRef.current) {
+      return;
+    }
+
     setPlanSearch(value);
 
     const matchingPlans = filterAvailablePlans(
@@ -1765,6 +1876,10 @@ export default function Loans({
   }
 
   function handleEngineerSearch(value) {
+    if (operationRef.current) {
+      return;
+    }
+
     setEngineerSearch(value);
 
     const matchingEngineers = filterActiveEngineers(
@@ -1830,6 +1945,22 @@ export default function Loans({
   // ===================================================
 
   function handleFilterChange(field, value) {
+    if (
+      field !== "search" &&
+      field !== "status"
+    ) {
+      return;
+    }
+
+    if (
+      field === "status" &&
+      !STATUS_OPTIONS.some(
+        (option) => option.value === value
+      )
+    ) {
+      return;
+    }
+
     setFilters((current) => ({
       ...current,
       [field]: value,
@@ -1862,12 +1993,26 @@ export default function Loans({
     });
   }
 
+  function handlePageChange(nextPage) {
+    if (!Number.isSafeInteger(nextPage)) {
+      return;
+    }
+
+    setPage(
+      Math.min(
+        Math.max(nextPage, 1),
+        totalPages
+      )
+    );
+  }
+
   // ===================================================
   // DATA SYNCHRONIZATION
   // ===================================================
 
   async function reloadLoans() {
     if (typeof onRefresh !== "function") {
+      setRefreshRequired(true);
       return false;
     }
 
@@ -1876,7 +2021,10 @@ export default function Loans({
     try {
       await onRefresh();
 
-      setCurrentTime(Date.now());
+      const updatedAt = Date.now();
+
+      setCurrentTime(updatedAt);
+      setLastUpdated(updatedAt);
       setRefreshRequired(false);
       setError("");
 
@@ -1897,6 +2045,7 @@ export default function Loans({
   async function handleManualRefresh() {
     if (
       operationRef.current ||
+      operationInProgress ||
       typeof onRefresh !== "function"
     ) {
       return;
@@ -1931,7 +2080,7 @@ export default function Loans({
     if (
       !selectedPlan ||
       !isActiveRecord(selectedPlan) ||
-      Number(selectedPlan.available_units) <= 0
+      !hasAvailableUnits(selectedPlan)
     ) {
       throw new Error(
         "Selecciona un plano activo con unidades disponibles."
@@ -1952,7 +2101,7 @@ export default function Loans({
       MAX_ACTIVE_LOANS
     ) {
       throw new Error(
-        "El ingeniero alcanzó el máximo de tres préstamos activos."
+        "El ingeniero alcanzó el máximo de tres préstamos pendientes."
       );
     }
 
@@ -1970,7 +2119,7 @@ export default function Loans({
 
     if (
       selectedEngineerLoans.some(
-        (loan) => getTimestamp(loan.due_at) === null
+        hasUnknownDeadline
       )
     ) {
       throw new Error(
@@ -1979,14 +2128,11 @@ export default function Loans({
     }
 
     const planId = Number(selectedPlan.id);
-
     const engineerId = Number(selectedEngineer.id);
 
     if (
-      !Number.isSafeInteger(planId) ||
-      planId <= 0 ||
-      !Number.isSafeInteger(engineerId) ||
-      engineerId <= 0
+      !isValidIdentifier(planId) ||
+      !isValidIdentifier(engineerId)
     ) {
       throw new Error(
         "Los registros seleccionados no son válidos."
@@ -2074,18 +2220,14 @@ export default function Loans({
         err?.message ||
         "No fue posible registrar el préstamo.";
 
-      if (
-        err?.status === 409 ||
-        !err?.status ||
-        err.status >= 500
-      ) {
+      if (requiresDataRefresh(err)) {
         setRefreshRequired(true);
 
         resetForm();
         setShowForm(false);
 
         setError(
-          `${message} Actualiza la información antes de volver a intentarlo.`
+          `${message} Actualiza la información y verifica el historial antes de volver a intentarlo.`
         );
       } else {
         setFormError(message);
@@ -2112,6 +2254,14 @@ export default function Loans({
       return;
     }
 
+    if (!isValidIdentifier(loan?.id)) {
+      setError(
+        "El identificador del préstamo no es válido."
+      );
+
+      return;
+    }
+
     const currentLoan = loanRecords.find(
       (item) =>
         String(item.id) === String(loan.id)
@@ -2131,7 +2281,8 @@ export default function Loans({
     const confirmed = window.confirm(
       `¿Confirmas la devolución del préstamo #${currentLoan.id}?\n\n` +
       `Plano: ${getPlanCode(currentLoan)} - ${getPlanTitle(currentLoan)}\n` +
-      `Ingeniero: ${getEngineerName(currentLoan, engineerRecords)}\n\n` +
+      `Ingeniero: ${getEngineerName(currentLoan, engineerRecords)}\n` +
+      `Fecha límite: ${formatDate(currentLoan.due_at)}\n\n` +
       "La devolución actualizará las existencias del inventario."
     );
 
@@ -2147,7 +2298,7 @@ export default function Loans({
 
     try {
       await apiRequest(
-        `/loans/${currentLoan.id}/returns`,
+        `/loans/${Number(currentLoan.id)}/returns`,
         {
           method: "POST",
           body: JSON.stringify({}),
@@ -2164,14 +2315,14 @@ export default function Loans({
         err?.message ||
         "No fue posible registrar la devolución.";
 
-      setError(message);
-
-      if (
-        err?.status === 409 ||
-        !err?.status ||
-        err.status >= 500
-      ) {
+      if (requiresDataRefresh(err)) {
         setRefreshRequired(true);
+
+        setError(
+          `${message} Actualiza la información y verifica el estado del préstamo antes de volver a intentarlo.`
+        );
+      } else {
+        setError(message);
       }
     } finally {
       setReturningId(null);
@@ -2241,26 +2392,49 @@ export default function Loans({
         }
       />
 
+      {/* Last successful data refresh */}
+
+      {lastUpdated !== null && (
+        <small
+          style={{
+            display: "block",
+            color: "#64748b",
+            marginBottom: "16px",
+          }}
+        >
+          Última actualización:{" "}
+          {formatDate(lastUpdated)}
+        </small>
+      )}
+
       {/* System error notifications */}
 
       {error && (
-        <div
-          className="pa-create-error"
-          role="alert"
-        >
-          {error}
-        </div>
+        <ErrorMessage
+          title="Error de operación"
+          message={error}
+          variant="error"
+          onDismiss={() => setError("")}
+          onRetry={
+            refreshRequired &&
+            typeof onRefresh === "function"
+              ? handleManualRefresh
+              : undefined
+          }
+          loading={refreshing}
+          disabled={operationInProgress}
+        />
       )}
 
       {/* Successful operation notifications */}
 
       {success && (
-        <div
-          className="pa-success-message"
-          role="status"
-        >
-          ✓ {success}
-        </div>
+        <ErrorMessage
+          title="Operación exitosa"
+          message={success}
+          variant="success"
+          onDismiss={() => setSuccess("")}
+        />
       )}
 
       {/* Data synchronization warning */}
@@ -2297,7 +2471,10 @@ export default function Loans({
             type="button"
             className="pa-secondary-button"
             onClick={handleManualRefresh}
-            disabled={operationInProgress}
+            disabled={
+              operationInProgress ||
+              typeof onRefresh !== "function"
+            }
           >
             {refreshing
               ? "Actualizando..."
@@ -2400,7 +2577,7 @@ export default function Loans({
           totalPages={totalPages}
           totalRecords={filteredLoans.length}
           startIndex={startIndex}
-          onPageChange={setPage}
+          onPageChange={handlePageChange}
         />
       </div>
     </section>
