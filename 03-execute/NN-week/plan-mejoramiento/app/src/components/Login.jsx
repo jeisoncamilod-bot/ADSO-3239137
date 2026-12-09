@@ -1,3 +1,4 @@
+
 import { useRef, useState } from "react";
 import { login } from "../services/auth";
 
@@ -10,6 +11,8 @@ const INITIAL_FORM = {
   email: "",
   password: "",
 };
+
+const COPYRIGHT_YEAR = new Date().getFullYear();
 
 /* ==========================================================
    FORM VALIDATION
@@ -574,7 +577,7 @@ export default function Login({ onLogin }) {
               lineHeight: "1.7",
             }}
           >
-            Plans Archive &copy; {new Date().getFullYear()}
+            Plans Archive &copy; {COPYRIGHT_YEAR}
           </small>
 
           <small
