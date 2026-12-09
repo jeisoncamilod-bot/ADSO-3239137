@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 
 import StatCard from "../ui/StatCard";
@@ -21,7 +22,6 @@ import {
 // =====================================================
 
 const REFRESH_INTERVAL = 30000;
-
 const PAGE_SIZE = 10;
 
 const CHART_COLORS = [
@@ -51,9 +51,7 @@ const MONTH_NAMES = [
 
 const NUMBER_FORMATTER = new Intl.NumberFormat(
   "es-CO",
-  {
-    maximumFractionDigits: 1,
-  }
+  { maximumFractionDigits: 1 }
 );
 
 const CHART_GRID_STYLE = {
@@ -93,16 +91,13 @@ function getNumber(value) {
 function getUnits(value) {
   const number = Number(value);
 
-  return Number.isSafeInteger(number) &&
-    number >= 0
+  return Number.isSafeInteger(number) && number >= 0
     ? number
     : 0;
 }
 
 function formatNumber(value) {
-  return NUMBER_FORMATTER.format(
-    getNumber(value)
-  );
+  return NUMBER_FORMATTER.format(getNumber(value));
 }
 
 function normalizeText(value) {
@@ -126,9 +121,7 @@ function getPercentage(value, total) {
     return null;
   }
 
-  return Number(
-    ((value / total) * 100).toFixed(1)
-  );
+  return Number(((value / total) * 100).toFixed(1));
 }
 
 function getPercentageVariant(value) {
@@ -148,9 +141,8 @@ function getPercentageVariant(value) {
 }
 
 function getPercentageColor(value) {
-  const variant = getPercentageVariant(value);
-
-  return COLORS[variant] || COLORS.neutral;
+  return COLORS[getPercentageVariant(value)]
+    || COLORS.neutral;
 }
 
 function formatPercentage(value) {
@@ -201,9 +193,7 @@ function getPlanTitle(loan) {
 function getEngineerName(loan, engineerMap) {
   return (
     loan?.engineer?.full_name ||
-    engineerMap.get(
-      String(loan?.engineer_id)
-    )?.full_name ||
+    engineerMap.get(String(loan?.engineer_id))?.full_name ||
     "Sin identificar"
   );
 }
@@ -217,10 +207,7 @@ function getLoanStatus(loan, currentTime) {
     return "unknown";
   }
 
-  return isDeadlineOverdue(
-    loan.due_at,
-    currentTime
-  )
+  return isDeadlineOverdue(loan.due_at, currentTime)
     ? "overdue"
     : "active";
 }
@@ -258,22 +245,12 @@ function getComplianceLabel(status) {
   return labels[status] || "Desconocido";
 }
 
-function matchesDateRange(
-  value,
-  dateFrom,
-  dateTo
-) {
-  // Preserve undated records in unfiltered reports.
-
+function matchesDateRange(value, dateFrom, dateTo) {
   if (!dateFrom && !dateTo) {
     return true;
   }
 
-  return isWithinDateRange(
-    value,
-    dateFrom,
-    dateTo
-  );
+  return isWithinDateRange(value, dateFrom, dateTo);
 }
 
 // =====================================================
@@ -281,9 +258,7 @@ function matchesDateRange(
 // =====================================================
 
 function calculateInventory(plans) {
-  const activePlans = plans.filter(
-    isActiveRecord
-  );
+  const activePlans = plans.filter(isActiveRecord);
 
   let totalUnits = 0;
   let availableUnits = 0;
@@ -291,21 +266,14 @@ function calculateInventory(plans) {
 
   activePlans.forEach((plan) => {
     const total = getUnits(plan.total_units);
-
-    const available = getUnits(
-      plan.available_units
-    );
+    const available = getUnits(plan.available_units);
 
     if (
       available > total ||
       plan.total_units == null ||
       plan.available_units == null ||
-      !Number.isSafeInteger(
-        Number(plan.total_units)
-      ) ||
-      !Number.isSafeInteger(
-        Number(plan.available_units)
-      ) ||
+      !Number.isSafeInteger(Number(plan.total_units)) ||
+      !Number.isSafeInteger(Number(plan.available_units)) ||
       Number(plan.total_units) < 0 ||
       Number(plan.available_units) < 0
     ) {
@@ -313,24 +281,15 @@ function calculateInventory(plans) {
     }
 
     totalUnits += total;
-
-    availableUnits += Math.min(
-      total,
-      available
-    );
+    availableUnits += Math.min(total, available);
   });
 
   return {
     activePlans,
-
     totalPlans: activePlans.length,
-
     totalUnits,
-
     availableUnits,
-
-    unavailableUnits:
-      totalUnits - availableUnits,
+    unavailableUnits: totalUnits - availableUnits,
 
     availablePlans: activePlans.filter(
       (plan) =>
@@ -353,25 +312,16 @@ function calculateInventory(plans) {
 // CATEGORY ANALYTICS
 // =====================================================
 
-function buildCategoryDistribution(
-  plans,
-  categories
-) {
+function buildCategoryDistribution(plans, categories) {
   const categoryMap = new Map();
 
   categories.forEach((category, index) => {
-    categoryMap.set(
-      String(category.id),
-      {
-        id: category.id,
-        label: category.name,
-        value: 0,
-        color:
-          CHART_COLORS[
-            index % CHART_COLORS.length
-          ],
-      }
-    );
+    categoryMap.set(String(category.id), {
+      id: category.id,
+      label: category.name,
+      value: 0,
+      color: CHART_COLORS[index % CHART_COLORS.length],
+    });
   });
 
   let uncategorized = 0;
@@ -388,9 +338,7 @@ function buildCategoryDistribution(
     }
   });
 
-  const distribution = [
-    ...categoryMap.values(),
-  ];
+  const distribution = [...categoryMap.values()];
 
   if (uncategorized > 0) {
     distribution.push({
@@ -402,8 +350,7 @@ function buildCategoryDistribution(
   }
 
   return distribution.sort(
-    (first, second) =>
-      second.value - first.value
+    (first, second) => second.value - first.value
   );
 }
 
@@ -441,10 +388,7 @@ function normalizeRanking(report) {
     .sort(
       (first, second) =>
         second.loanCount - first.loanCount ||
-        first.code.localeCompare(
-          second.code,
-          "es"
-        )
+        first.code.localeCompare(second.code, "es")
     )
     .map((record, index) => ({
       ...record,
@@ -453,8 +397,7 @@ function normalizeRanking(report) {
 }
 
 function filterRanking(records, search) {
-  const normalizedSearch =
-    normalizeText(search);
+  const normalizedSearch = normalizeText(search);
 
   if (!normalizedSearch) {
     return records;
@@ -471,10 +414,7 @@ function filterRanking(records, search) {
 // OPERATIONAL ANALYTICS
 // =====================================================
 
-function calculateLoanStatistics(
-  loans,
-  currentTime
-) {
+function calculateLoanStatistics(loans, currentTime) {
   const statistics = {
     total: loans.length,
     active: 0,
@@ -485,10 +425,7 @@ function calculateLoanStatistics(
   };
 
   loans.forEach((loan) => {
-    const status = getLoanStatus(
-      loan,
-      currentTime
-    );
+    const status = getLoanStatus(loan, currentTime);
 
     statistics[status] += 1;
 
@@ -506,8 +443,7 @@ function calculateCompliance(returns) {
   let unknown = 0;
 
   returns.forEach((loan) => {
-    const compliance =
-      getLoanCompliance(loan);
+    const compliance = getLoanCompliance(loan);
 
     if (compliance === "on_time") {
       onTime += 1;
@@ -526,10 +462,7 @@ function calculateCompliance(returns) {
     late,
     unknown,
     verified,
-    percentage: getPercentage(
-      onTime,
-      verified
-    ),
+    percentage: getPercentage(onTime, verified),
   };
 }
 
@@ -538,9 +471,7 @@ function calculateCompliance(returns) {
 // =====================================================
 
 function getMonthIndex(dateKey) {
-  const [year, month] = dateKey
-    .split("-")
-    .map(Number);
+  const [year, month] = dateKey.split("-").map(Number);
 
   return year * 12 + month - 1;
 }
@@ -551,19 +482,11 @@ function buildMonthlyData(
   dateFrom,
   dateTo
 ) {
-  const currentDate =
-    getTodayKey(currentTime);
+  const currentDate = getTodayKey(currentTime);
 
-  const referenceDate =
-    dateTo ||
-    (
-      dateFrom && dateFrom > currentDate
-        ? dateFrom
-        : currentDate
-    );
+  const referenceDate = dateTo || currentDate;
 
-  const endMonth =
-    getMonthIndex(referenceDate);
+  const endMonth = getMonthIndex(referenceDate);
 
   const startMonth = dateFrom
     ? getMonthIndex(dateFrom)
@@ -571,10 +494,7 @@ function buildMonthlyData(
 
   const monthCount = Math.min(
     12,
-    Math.max(
-      1,
-      endMonth - startMonth + 1
-    )
+    Math.max(1, endMonth - startMonth + 1)
   );
 
   const months = Array.from(
@@ -583,12 +503,8 @@ function buildMonthlyData(
       const monthIndex =
         endMonth - monthCount + 1 + index;
 
-      const year = Math.floor(
-        monthIndex / 12
-      );
-
-      const month =
-        monthIndex - year * 12;
+      const year = Math.floor(monthIndex / 12);
+      const month = monthIndex - year * 12;
 
       return {
         key:
@@ -597,9 +513,7 @@ function buildMonthlyData(
           ).padStart(2, "0")}`,
 
         label:
-          `${MONTH_NAMES[month]} ${String(
-            year
-          ).slice(-2)}`,
+          `${MONTH_NAMES[month]} ${String(year).slice(-2)}`,
 
         loans: 0,
         returns: 0,
@@ -608,10 +522,7 @@ function buildMonthlyData(
   );
 
   const monthMap = new Map(
-    months.map((month) => [
-      month.key,
-      month,
-    ])
+    months.map((month) => [month.key, month])
   );
 
   loans.forEach((loan) => {
@@ -623,9 +534,7 @@ function buildMonthlyData(
       )
     ) {
       const month = monthMap.get(
-        getDateKey(
-          loan.loaned_at
-        ).slice(0, 7)
+        getDateKey(loan.loaned_at).slice(0, 7)
       );
 
       if (month) {
@@ -647,9 +556,7 @@ function buildMonthlyData(
       )
     ) {
       const month = monthMap.get(
-        getDateKey(
-          returnedAt
-        ).slice(0, 7)
+        getDateKey(returnedAt).slice(0, 7)
       );
 
       if (month) {
@@ -680,28 +587,18 @@ function escapeCsv(value) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-function downloadCsv(
-  filename,
-  headers,
-  rows
-) {
+function downloadCsv(filename, headers, rows) {
   const content = [
     headers.map(escapeCsv).join(";"),
-
-    ...rows.map((row) =>
-      row.map(escapeCsv).join(";")
-    ),
+    ...rows.map((row) => row.map(escapeCsv).join(";")),
   ].join("\r\n");
 
   const blob = new Blob(
     ["\uFEFF", content],
-    {
-      type: "text/csv;charset=utf-8;",
-    }
+    { type: "text/csv;charset=utf-8;" }
   );
 
   const url = URL.createObjectURL(blob);
-
   const link = document.createElement("a");
 
   try {
@@ -709,7 +606,6 @@ function downloadCsv(
     link.download = filename;
 
     document.body.appendChild(link);
-
     link.click();
   } finally {
     link.remove();
@@ -733,10 +629,7 @@ function SectionHeader({
     <div className="pa-catalog__heading">
       <div>
         <h2>{title}</h2>
-
-        {description && (
-          <p>{description}</p>
-        )}
+        {description && <p>{description}</p>}
       </div>
 
       {actions}
@@ -789,7 +682,6 @@ function InventorySummary({
 }) {
   return (
     <div className="pa-stats-grid">
-
       <StatCard
         title="Planos activos"
         value={inventory.totalPlans}
@@ -856,7 +748,6 @@ function InventorySummary({
         icon="▥"
         variant="info"
       />
-
     </div>
   );
 }
@@ -865,18 +756,12 @@ function InventorySummary({
 // INVENTORY AVAILABILITY
 // =====================================================
 
-function InventoryAvailability({
-  inventory,
-}) {
-  const percentage =
-    inventory.availabilityPercentage;
-
-  const color =
-    getPercentageColor(percentage);
+function InventoryAvailability({ inventory }) {
+  const percentage = inventory.availabilityPercentage;
+  const color = getPercentageColor(percentage);
 
   return (
     <section className="pa-panel">
-
       <SectionHeader
         title="Disponibilidad documental"
         description="Estado actual de las unidades de planos activos."
@@ -888,12 +773,7 @@ function InventoryAvailability({
         />
       ) : (
         <>
-          <strong
-            style={{
-              fontSize: "36px",
-              color,
-            }}
-          >
+          <strong style={{ fontSize: "36px", color }}>
             {formatPercentage(percentage)}
           </strong>
 
@@ -911,13 +791,9 @@ function InventoryAvailability({
           />
 
           <p>
-            {formatNumber(
-              inventory.availableUnits
-            )}
+            {formatNumber(inventory.availableUnits)}
             {" de "}
-            {formatNumber(
-              inventory.totalUnits
-            )}
+            {formatNumber(inventory.totalUnits)}
             {" unidades están disponibles."}
           </p>
         </>
@@ -933,13 +809,11 @@ function InventoryAvailability({
             borderRadius: "8px",
           }}
         >
-          Se encontraron{" "}
-          {inventory.inconsistentPlans}
+          Se encontraron {inventory.inconsistentPlans}
           {" planos con cantidades inconsistentes. "}
           Revisa los registros del inventario.
         </p>
       )}
-
     </section>
   );
 }
@@ -956,14 +830,11 @@ function HorizontalBarChart({
 }) {
   const maximum = Math.max(
     1,
-    ...records.map(
-      (record) => getNumber(record.value)
-    )
+    ...records.map((record) => getNumber(record.value))
   );
 
   return (
     <section className="pa-panel">
-
       <SectionHeader
         title={title}
         description={description}
@@ -981,7 +852,6 @@ function HorizontalBarChart({
         >
           {records.map((record, index) => (
             <div key={record.id ?? index}>
-
               <div
                 style={{
                   display: "flex",
@@ -993,9 +863,7 @@ function HorizontalBarChart({
                 }}
               >
                 <strong
-                  style={{
-                    overflowWrap: "anywhere",
-                  }}
+                  style={{ overflowWrap: "anywhere" }}
                 >
                   {record.label}
                 </strong>
@@ -1006,16 +874,13 @@ function HorizontalBarChart({
                     fontSize: "13px",
                   }}
                 >
-                  {formatNumber(record.value)}
-                  {" "}{unit}
+                  {formatNumber(record.value)} {unit}
                 </span>
               </div>
 
               <div
                 role="img"
-                aria-label={
-                  `${record.label}: ${record.value} ${unit}`
-                }
+                aria-label={`${record.label}: ${record.value} ${unit}`}
                 style={{
                   height: "14px",
                   backgroundColor: COLORS.background,
@@ -1027,24 +892,19 @@ function HorizontalBarChart({
                   style={{
                     height: "100%",
                     width: `${
-                      getNumber(record.value) /
-                      maximum * 100
+                      getNumber(record.value) / maximum * 100
                     }%`,
                     backgroundColor:
                       record.color ||
-                      CHART_COLORS[
-                        index % CHART_COLORS.length
-                      ],
+                      CHART_COLORS[index % CHART_COLORS.length],
                     borderRadius: "8px",
                   }}
                 />
               </div>
-
             </div>
           ))}
         </div>
       )}
-
     </section>
   );
 }
@@ -1059,51 +919,51 @@ function DonutChart({
   records,
   centerLabel,
 }) {
-  const total = records.reduce(
-    (sum, record) =>
-      sum + getNumber(record.value),
+  const radius = 65;
+  const circumference = 2 * Math.PI * radius;
+
+  const chartRecords = records.map(
+    (record, index) => ({
+      ...record,
+      value: getNumber(record.value),
+      color:
+        record.color ||
+        CHART_COLORS[index % CHART_COLORS.length],
+    })
+  );
+
+  const total = chartRecords.reduce(
+    (sum, record) => sum + record.value,
     0
   );
 
-  const radius = 65;
+  const positiveRecords = chartRecords.filter(
+    (record) => record.value > 0
+  );
 
-  const circumference =
-    2 * Math.PI * radius;
+  // Calculate immutable chart segments.
 
-  let offset = 0;
+  const segments = total > 0
+    ? positiveRecords.map((record, index) => {
+        const previousTotal = positiveRecords
+          .slice(0, index)
+          .reduce(
+            (sum, previous) => sum + previous.value,
+            0
+          );
 
-  const segments = records
-    .filter(
-      (record) => getNumber(record.value) > 0
-    )
-    .map((record, index) => {
-      const length =
-        getNumber(record.value) /
-        total *
-        circumference;
-
-      const segment = {
-        ...record,
-
-        length,
-
-        offset: -offset,
-
-        color:
-          record.color ||
-          CHART_COLORS[
-            index % CHART_COLORS.length
-          ],
-      };
-
-      offset += length;
-
-      return segment;
-    });
+        return {
+          ...record,
+          length:
+            (record.value / total) * circumference,
+          offset:
+            -(previousTotal / total) * circumference,
+        };
+      })
+    : [];
 
   return (
     <section className="pa-panel">
-
       <SectionHeader
         title={title}
         description={description}
@@ -1129,12 +989,8 @@ function DonutChart({
             width="200"
             height="200"
             role="img"
-            aria-label={
-              `${title}. Total: ${total}`
-            }
-            style={{
-              maxWidth: "100%",
-            }}
+            aria-label={`${title}. Total: ${total}`}
+            style={{ maxWidth: "100%" }}
           >
             <circle
               cx="90"
@@ -1154,19 +1010,17 @@ function DonutChart({
                 fill="none"
                 stroke={segment.color}
                 strokeWidth="24"
-                strokeDasharray={
-                  `${segment.length} ${
-                    Math.max(
-                      0,
-                      circumference - segment.length
-                    )
-                  }`
-                }
+                strokeDasharray={`${segment.length} ${
+                  Math.max(
+                    0,
+                    circumference - segment.length
+                  )
+                }`}
                 strokeDashoffset={segment.offset}
                 transform="rotate(-90 90 90)"
               >
                 <title>
-                  {segment.label}: {segment.value}
+                  {segment.label}: {formatNumber(segment.value)}
                 </title>
               </circle>
             ))}
@@ -1191,7 +1045,6 @@ function DonutChart({
             >
               {centerLabel}
             </text>
-
           </svg>
 
           <div
@@ -1201,7 +1054,7 @@ function DonutChart({
               flex: "1 1 160px",
             }}
           >
-            {records.map((record, index) => (
+            {chartRecords.map((record, index) => (
               <div
                 key={record.id ?? index}
                 style={{
@@ -1216,11 +1069,7 @@ function DonutChart({
                     width: "12px",
                     height: "12px",
                     borderRadius: "3px",
-                    backgroundColor:
-                      record.color ||
-                      CHART_COLORS[
-                        index % CHART_COLORS.length
-                      ],
+                    backgroundColor: record.color,
                     flexShrink: 0,
                   }}
                 />
@@ -1233,22 +1082,16 @@ function DonutChart({
                       {formatNumber(record.value)}
                       {" — "}
                       {formatPercentage(
-                        getPercentage(
-                          record.value,
-                          total
-                        )
+                        getPercentage(record.value, total)
                       )}
                     </small>
                   </div>
                 </div>
-
               </div>
             ))}
           </div>
-
         </div>
       )}
-
     </section>
   );
 }
@@ -1257,20 +1100,16 @@ function DonutChart({
 // MONTHLY MOVEMENT CHART
 // =====================================================
 
-function MonthlyMovementChart({
-  records,
-}) {
+function MonthlyMovementChart({ records }) {
   const chartWidth = Math.max(
     640,
     records.length * 85 + 70
   );
 
   const chartHeight = 280;
-
   const left = 48;
   const top = 28;
   const bottom = 230;
-
   const plotWidth = chartWidth - 70;
   const plotHeight = bottom - top;
 
@@ -1288,15 +1127,9 @@ function MonthlyMovementChart({
   );
 
   const groupWidth =
-    plotWidth / Math.max(
-      1,
-      records.length
-    );
+    plotWidth / Math.max(1, records.length);
 
-  const barWidth = Math.min(
-    26,
-    groupWidth * 0.3
-  );
+  const barWidth = Math.min(26, groupWidth * 0.3);
 
   const totalLoans = records.reduce(
     (sum, record) => sum + record.loans,
@@ -1310,7 +1143,6 @@ function MonthlyMovementChart({
 
   return (
     <section className="pa-panel">
-
       <SectionHeader
         title="Movimientos mensuales"
         description="Comparación de préstamos registrados y devoluciones realizadas."
@@ -1325,35 +1157,22 @@ function MonthlyMovementChart({
         }}
       >
         <span>
-          <span
-            style={{
-              color: COLORS.primary,
-            }}
-          >
-            ■
-          </span>
+          <span style={{ color: COLORS.primary }}>■</span>
           {" "}Préstamos
         </span>
 
         <span>
-          <span
-            style={{
-              color: COLORS.operator,
-            }}
-          >
-            ■
-          </span>
+          <span style={{ color: COLORS.operator }}>■</span>
           {" "}Devoluciones
         </span>
       </div>
 
-      {totalLoans === 0 &&
-        totalReturns === 0 && (
-          <p>
-            No hay movimientos con fechas
-            verificables en los meses mostrados.
-          </p>
-        )}
+      {totalLoans === 0 && totalReturns === 0 && (
+        <p>
+          No hay movimientos con fechas verificables
+          en los meses mostrados.
+        </p>
+      )}
 
       <div
         style={{
@@ -1362,73 +1181,54 @@ function MonthlyMovementChart({
         }}
       >
         <svg
-          viewBox={
-            `0 0 ${chartWidth} ${chartHeight}`
-          }
+          viewBox={`0 0 ${chartWidth} ${chartHeight}`}
           width="100%"
           role="img"
           aria-label="Movimientos mensuales de préstamos y devoluciones"
-          style={{
-            minWidth: `${chartWidth}px`,
-          }}
+          style={{ minWidth: `${chartWidth}px` }}
         >
-          {Array.from(
-            { length: 5 },
-            (_, index) => {
-              const value =
-                scaleMaximum / 4 * index;
+          {Array.from({ length: 5 }, (_, index) => {
+            const value = scaleMaximum / 4 * index;
 
-              const y =
-                bottom -
-                value / scaleMaximum *
-                plotHeight;
+            const y =
+              bottom - value / scaleMaximum * plotHeight;
 
-              return (
-                <g key={index}>
+            return (
+              <g key={index}>
+                <line
+                  x1={left}
+                  x2={left + plotWidth}
+                  y1={y}
+                  y2={y}
+                  stroke="#cbd5e1"
+                  strokeDasharray="4 4"
+                />
 
-                  <line
-                    x1={left}
-                    x2={left + plotWidth}
-                    y1={y}
-                    y2={y}
-                    stroke="#cbd5e1"
-                    strokeDasharray="4 4"
-                  />
-
-                  <text
-                    x={left - 10}
-                    y={y + 4}
-                    textAnchor="end"
-                    fontSize="11"
-                    fill="currentColor"
-                  >
-                    {value}
-                  </text>
-
-                </g>
-              );
-            }
-          )}
+                <text
+                  x={left - 10}
+                  y={y + 4}
+                  textAnchor="end"
+                  fontSize="11"
+                  fill="currentColor"
+                >
+                  {value}
+                </text>
+              </g>
+            );
+          })}
 
           {records.map((record, index) => {
             const center =
-              left +
-              index * groupWidth +
-              groupWidth / 2;
+              left + index * groupWidth + groupWidth / 2;
 
             const loanHeight =
-              record.loans /
-              scaleMaximum *
-              plotHeight;
+              record.loans / scaleMaximum * plotHeight;
 
             const returnHeight =
-              record.returns /
-              scaleMaximum *
-              plotHeight;
+              record.returns / scaleMaximum * plotHeight;
 
             return (
               <g key={record.key}>
-
                 <rect
                   x={center - barWidth - 3}
                   y={bottom - loanHeight}
@@ -1438,8 +1238,7 @@ function MonthlyMovementChart({
                   fill={COLORS.primary}
                 >
                   <title>
-                    {record.label}:{" "}
-                    {record.loans} préstamos
+                    {record.label}: {record.loans} préstamos
                   </title>
                 </rect>
 
@@ -1452,15 +1251,12 @@ function MonthlyMovementChart({
                   fill={COLORS.operator}
                 >
                   <title>
-                    {record.label}:{" "}
-                    {record.returns} devoluciones
+                    {record.label}: {record.returns} devoluciones
                   </title>
                 </rect>
 
                 <text
-                  x={
-                    center - barWidth / 2 - 3
-                  }
+                  x={center - barWidth / 2 - 3}
                   y={bottom - loanHeight - 7}
                   textAnchor="middle"
                   fontSize="11"
@@ -1470,9 +1266,7 @@ function MonthlyMovementChart({
                 </text>
 
                 <text
-                  x={
-                    center + barWidth / 2 + 3
-                  }
+                  x={center + barWidth / 2 + 3}
                   y={bottom - returnHeight - 7}
                   textAnchor="middle"
                   fontSize="11"
@@ -1490,11 +1284,9 @@ function MonthlyMovementChart({
                 >
                   {record.label}
                 </text>
-
               </g>
             );
           })}
-
         </svg>
       </div>
 
@@ -1507,13 +1299,11 @@ function MonthlyMovementChart({
         }}
       >
         <strong>
-          {formatNumber(totalLoans)}
-          {" préstamos mostrados"}
+          {formatNumber(totalLoans)} préstamos mostrados
         </strong>
 
         <strong>
-          {formatNumber(totalReturns)}
-          {" devoluciones mostradas"}
+          {formatNumber(totalReturns)} devoluciones mostradas
         </strong>
       </div>
 
@@ -1524,18 +1314,11 @@ function MonthlyMovementChart({
         registros anteriores a los meses mostrados.
       </small>
 
-      <details
-        style={{
-          marginTop: "16px",
-        }}
-      >
-        <summary>
-          Consultar datos del gráfico
-        </summary>
+      <details style={{ marginTop: "16px" }}>
+        <summary>Consultar datos del gráfico</summary>
 
         <div className="pa-catalog__table-wrap">
           <table className="pa-catalog__table">
-
             <thead>
               <tr>
                 <th>Mes</th>
@@ -1553,12 +1336,77 @@ function MonthlyMovementChart({
                 </tr>
               ))}
             </tbody>
-
           </table>
         </div>
       </details>
-
     </section>
+  );
+}
+
+// =====================================================
+// REUSABLE PAGINATION
+// =====================================================
+
+function ReportPagination({
+  page,
+  totalPages,
+  totalRecords,
+  onChange,
+}) {
+  if (totalRecords === 0) {
+    return null;
+  }
+
+  const start = (page - 1) * PAGE_SIZE;
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: "12px",
+        marginTop: "20px",
+      }}
+    >
+      <small>
+        Mostrando {start + 1} a{" "}
+        {Math.min(start + PAGE_SIZE, totalRecords)}
+        {" de "}{totalRecords} registros
+      </small>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "10px",
+        }}
+      >
+        <button
+          type="button"
+          className="pa-secondary-button"
+          disabled={page <= 1}
+          onClick={() => onChange(page - 1)}
+        >
+          Anterior
+        </button>
+
+        <small>
+          Página {page} de {totalPages}
+        </small>
+
+        <button
+          type="button"
+          className="pa-secondary-button"
+          disabled={page >= totalPages}
+          onClick={() => onChange(page + 1)}
+        >
+          Siguiente
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -1579,13 +1427,8 @@ function RankingTable({
     Math.ceil(records.length / PAGE_SIZE)
   );
 
-  const currentPage = Math.min(
-    page,
-    totalPages
-  );
-
-  const start =
-    (currentPage - 1) * PAGE_SIZE;
+  const currentPage = Math.min(page, totalPages);
+  const start = (currentPage - 1) * PAGE_SIZE;
 
   const visibleRecords = records.slice(
     start,
@@ -1599,7 +1442,6 @@ function RankingTable({
 
   return (
     <section className="pa-panel">
-
       <SectionHeader
         title="Ranking de planos más solicitados"
         description="Clasificación histórica generada por la API de Laravel."
@@ -1619,12 +1461,9 @@ function RankingTable({
 
       <div
         className="pa-catalog__table-wrap"
-        style={{
-          marginTop: "20px",
-        }}
+        style={{ marginTop: "20px" }}
       >
         <table className="pa-catalog__table">
-
           <thead>
             <tr>
               <th>Posición</th>
@@ -1637,7 +1476,6 @@ function RankingTable({
           <tbody>
             {visibleRecords.map((record) => (
               <tr key={record.id}>
-
                 <td>
                   <span
                     style={{
@@ -1670,7 +1508,6 @@ function RankingTable({
                     {formatNumber(record.loanCount)}
                   </strong>
                 </td>
-
               </tr>
             ))}
 
@@ -1686,71 +1523,15 @@ function RankingTable({
               </tr>
             )}
           </tbody>
-
         </table>
       </div>
 
-      {records.length > 0 && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "12px",
-            marginTop: "20px",
-          }}
-        >
-          <small>
-            Mostrando {start + 1} a{" "}
-            {Math.min(
-              start + PAGE_SIZE,
-              records.length
-            )}
-            {" de "}
-            {records.length} registros
-          </small>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "10px",
-            }}
-          >
-            <button
-              type="button"
-              className="pa-secondary-button"
-              disabled={currentPage <= 1}
-              onClick={() =>
-                setPage(currentPage - 1)
-              }
-            >
-              Anterior
-            </button>
-
-            <small>
-              Página {currentPage} de{" "}
-              {totalPages}
-            </small>
-
-            <button
-              type="button"
-              className="pa-secondary-button"
-              disabled={
-                currentPage >= totalPages
-              }
-              onClick={() =>
-                setPage(currentPage + 1)
-              }
-            >
-              Siguiente
-            </button>
-          </div>
-        </div>
-      )}
-
+      <ReportPagination
+        page={currentPage}
+        totalPages={totalPages}
+        totalRecords={records.length}
+        onChange={setPage}
+      />
     </section>
   );
 }
@@ -1765,7 +1546,6 @@ function OperationalSummary({
 }) {
   return (
     <div className="pa-stats-grid">
-
       <StatCard
         title="Ingenieros activos"
         value={activeEngineers}
@@ -1804,9 +1584,7 @@ function OperationalSummary({
         description="Requieren seguimiento"
         icon="!"
         variant={
-          statistics.overdue > 0
-            ? "danger"
-            : "success"
+          statistics.overdue > 0 ? "danger" : "success"
         }
       />
 
@@ -1824,12 +1602,9 @@ function OperationalSummary({
         description="Préstamos abiertos sin fecha límite válida"
         icon="?"
         variant={
-          statistics.unknown > 0
-            ? "warning"
-            : "neutral"
+          statistics.unknown > 0 ? "warning" : "neutral"
         }
       />
-
     </div>
   );
 }
@@ -1838,14 +1613,9 @@ function OperationalSummary({
 // OPERATIONAL ALERT
 // =====================================================
 
-function OperationalAlert({
-  statistics,
-}) {
-  const hasOverdue =
-    statistics.overdue > 0;
-
-  const hasUnknown =
-    statistics.unknown > 0;
+function OperationalAlert({ statistics }) {
+  const hasOverdue = statistics.overdue > 0;
+  const hasUnknown = statistics.unknown > 0;
 
   const color = hasOverdue
     ? COLORS.danger
@@ -1879,11 +1649,7 @@ function OperationalAlert({
             : "Estado operativo sin vencimientos detectados"}
       </strong>
 
-      <p
-        style={{
-          marginBottom: 0,
-        }}
-      >
+      <p style={{ marginBottom: 0 }}>
         {hasOverdue
           ? `Actualmente hay ${statistics.overdue} préstamos fuera del plazo establecido.`
           : "No se detectaron préstamos vencidos con fechas verificables."}
@@ -1892,11 +1658,9 @@ function OperationalAlert({
       {hasUnknown && (
         <p>
           Existen {statistics.unknown} préstamos
-          pendientes cuya fecha límite debe
-          verificarse.
+          pendientes cuya fecha límite debe verificarse.
         </p>
       )}
-
     </section>
   );
 }
@@ -1915,9 +1679,15 @@ function PeriodFilters({
 }) {
   const today = getTodayKey(currentTime);
 
+  const presets = [
+    { id: "today", label: "Hoy" },
+    { id: "week", label: "Últimos 7 días" },
+    { id: "month", label: "Este mes" },
+    { id: "year", label: "Este año" },
+  ];
+
   return (
     <section className="pa-panel">
-
       <SectionHeader
         title="Reportes por periodo"
         description="Selecciona las fechas para consultar los movimientos operativos."
@@ -1925,45 +1695,21 @@ function PeriodFilters({
 
       <div
         className="pa-form-actions"
-        style={{
-          marginBottom: "20px",
-        }}
+        style={{ marginBottom: "20px" }}
       >
-        <button
-          type="button"
-          className="pa-secondary-button"
-          onClick={() => onPreset("today")}
-        >
-          Hoy
-        </button>
-
-        <button
-          type="button"
-          className="pa-secondary-button"
-          onClick={() => onPreset("week")}
-        >
-          Últimos 7 días
-        </button>
-
-        <button
-          type="button"
-          className="pa-secondary-button"
-          onClick={() => onPreset("month")}
-        >
-          Este mes
-        </button>
-
-        <button
-          type="button"
-          className="pa-secondary-button"
-          onClick={() => onPreset("year")}
-        >
-          Este año
-        </button>
+        {presets.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            className="pa-secondary-button"
+            onClick={() => onPreset(preset.id)}
+          >
+            {preset.label}
+          </button>
+        ))}
       </div>
 
       <div className="pa-create-form">
-
         <label>
           Fecha inicial
 
@@ -1971,13 +1717,14 @@ function PeriodFilters({
             type="date"
             name="report-date-from"
             value={filters.dateFrom}
-            max={filters.dateTo || today}
+            max={
+              filters.dateTo && filters.dateTo < today
+                ? filters.dateTo
+                : today
+            }
             aria-invalid={invalidRange}
             onChange={(event) =>
-              onChange(
-                "dateFrom",
-                event.target.value
-              )
+              onChange("dateFrom", event.target.value)
             }
           />
         </label>
@@ -1993,10 +1740,7 @@ function PeriodFilters({
             max={today}
             aria-invalid={invalidRange}
             onChange={(event) =>
-              onChange(
-                "dateTo",
-                event.target.value
-              )
+              onChange("dateTo", event.target.value)
             }
           />
         </label>
@@ -2006,36 +1750,26 @@ function PeriodFilters({
             type="button"
             className="pa-secondary-button"
             onClick={onClear}
-            disabled={
-              !filters.dateFrom &&
-              !filters.dateTo
-            }
+            disabled={!filters.dateFrom && !filters.dateTo}
           >
             Limpiar filtros
           </button>
         </div>
-
       </div>
 
       {invalidRange && (
-        <p
-          className="pa-create-error"
-          role="alert"
-        >
+        <p className="pa-create-error" role="alert">
           Selecciona un rango válido.
-          La fecha inicial no puede ser
-          posterior a la fecha final y no
-          se permiten fechas futuras.
+          La fecha inicial no puede ser posterior
+          a la fecha final y no se permiten fechas futuras.
         </p>
       )}
 
       <small>
-        Los filtros afectan los préstamos y
-        devoluciones del periodo. El inventario,
-        el estado operativo actual y el ranking
-        histórico permanecen independientes.
+        Los filtros afectan los préstamos y devoluciones
+        del periodo. El inventario, el estado operativo
+        actual y el ranking histórico permanecen independientes.
       </small>
-
     </section>
   );
 }
@@ -2044,13 +1778,9 @@ function PeriodFilters({
 // PERIOD STATISTICS
 // =====================================================
 
-function PeriodSummary({
-  loanCount,
-  compliance,
-}) {
+function PeriodSummary({ loanCount, compliance }) {
   return (
     <div className="pa-stats-grid">
-
       <StatCard
         title="Préstamos del periodo"
         value={loanCount}
@@ -2081,9 +1811,7 @@ function PeriodSummary({
         description="Fuera del plazo establecido"
         icon="!"
         variant={
-          compliance.late > 0
-            ? "danger"
-            : "success"
+          compliance.late > 0 ? "danger" : "success"
         }
       />
 
@@ -2093,24 +1821,19 @@ function PeriodSummary({
         description="Sin fechas suficientes"
         icon="?"
         variant={
-          compliance.unknown > 0
-            ? "warning"
-            : "neutral"
+          compliance.unknown > 0 ? "warning" : "neutral"
         }
       />
 
       <StatCard
         title="Cumplimiento"
-        value={formatPercentage(
-          compliance.percentage
-        )}
+        value={formatPercentage(compliance.percentage)}
         description="Sobre devoluciones verificables"
         icon="%"
         variant={getPercentageVariant(
           compliance.percentage
         )}
       />
-
     </div>
   );
 }
@@ -2119,16 +1842,13 @@ function PeriodSummary({
 // COMPLIANCE INDICATOR
 // =====================================================
 
-function ComplianceIndicator({
-  compliance,
-}) {
+function ComplianceIndicator({ compliance }) {
   const color = getPercentageColor(
     compliance.percentage
   );
 
   return (
     <section className="pa-panel">
-
       <SectionHeader
         title="Indicador de cumplimiento"
         description="Puntualidad de las devoluciones realizadas."
@@ -2140,15 +1860,8 @@ function ComplianceIndicator({
         />
       ) : (
         <>
-          <strong
-            style={{
-              fontSize: "38px",
-              color,
-            }}
-          >
-            {formatPercentage(
-              compliance.percentage
-            )}
+          <strong style={{ fontSize: "38px", color }}>
+            {formatPercentage(compliance.percentage)}
           </strong>
 
           <progress
@@ -2165,25 +1878,18 @@ function ComplianceIndicator({
           />
 
           <p>
-            {compliance.onTime}
-            {" de "}
-            {compliance.verified}
+            {compliance.onTime} de {compliance.verified}
             {" devoluciones verificables fueron realizadas a tiempo."}
           </p>
         </>
       )}
 
       {compliance.unknown > 0 && (
-        <p
-          style={{
-            color: COLORS.warning,
-          }}
-        >
+        <p style={{ color: COLORS.warning }}>
           {compliance.unknown}
           {" devoluciones fueron excluidas del cálculo por falta de fechas verificables."}
         </p>
       )}
-
     </section>
   );
 }
@@ -2198,75 +1904,62 @@ function PeriodMovementTable({
   engineerMap,
   currentTime,
 }) {
-  const [view, setView] =
-    useState("loans");
+  const [view, setView] = useState("loans");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
 
-  const [search, setSearch] =
-    useState("");
+  const source = view === "loans" ? loans : returns;
 
-  const [page, setPage] =
-    useState(1);
-
-  const source = view === "loans"
-    ? loans
-    : returns;
-
-  const normalizedSearch =
-    normalizeText(search);
+  const normalizedSearch = normalizeText(search);
 
   const filteredRecords = source
     .filter((loan) =>
-      normalizeText(
-        [
-          loan.id,
-          getPlanCode(loan),
-          getPlanTitle(loan),
-          getEngineerName(
-            loan,
-            engineerMap
-          ),
-        ].join(" ")
-      ).includes(normalizedSearch)
+      normalizeText([
+        loan.id,
+        getPlanCode(loan),
+        getPlanTitle(loan),
+        getEngineerName(loan, engineerMap),
+      ].join(" ")).includes(normalizedSearch)
     )
     .sort((first, second) => {
-      const firstDate =
-        view === "loans"
-          ? first.loaned_at
-          : getReturnDate(first);
+      const firstDate = view === "loans"
+        ? first.loaned_at
+        : getReturnDate(first);
 
-      const secondDate =
-        view === "loans"
-          ? second.loaned_at
-          : getReturnDate(second);
+      const secondDate = view === "loans"
+        ? second.loaned_at
+        : getReturnDate(second);
 
-      return (
-        (getTimestamp(secondDate) ??
-          -Infinity) -
-        (getTimestamp(firstDate) ??
-          -Infinity)
-      );
+      const firstTime = getTimestamp(firstDate);
+      const secondTime = getTimestamp(secondDate);
+
+      if (firstTime === null && secondTime === null) {
+        return 0;
+      }
+
+      if (firstTime === null) {
+        return 1;
+      }
+
+      if (secondTime === null) {
+        return -1;
+      }
+
+      return secondTime - firstTime;
     });
 
   const totalPages = Math.max(
     1,
-    Math.ceil(
-      filteredRecords.length / PAGE_SIZE
-    )
+    Math.ceil(filteredRecords.length / PAGE_SIZE)
   );
 
-  const currentPage = Math.min(
-    page,
-    totalPages
+  const currentPage = Math.min(page, totalPages);
+  const start = (currentPage - 1) * PAGE_SIZE;
+
+  const visibleRecords = filteredRecords.slice(
+    start,
+    start + PAGE_SIZE
   );
-
-  const start =
-    (currentPage - 1) * PAGE_SIZE;
-
-  const visibleRecords =
-    filteredRecords.slice(
-      start,
-      start + PAGE_SIZE
-    );
 
   function changeView(value) {
     setView(value);
@@ -2276,7 +1969,6 @@ function PeriodMovementTable({
 
   return (
     <section className="pa-panel">
-
       <SectionHeader
         title="Detalle de movimientos"
         description="Consulta los registros que respaldan los indicadores del periodo."
@@ -2284,9 +1976,7 @@ function PeriodMovementTable({
 
       <div
         className="pa-form-actions"
-        style={{
-          marginBottom: "20px",
-        }}
+        style={{ marginBottom: "20px" }}
       >
         <button
           type="button"
@@ -2331,12 +2021,9 @@ function PeriodMovementTable({
 
       <div
         className="pa-catalog__table-wrap"
-        style={{
-          marginTop: "20px",
-        }}
+        style={{ marginTop: "20px" }}
       >
         <table className="pa-catalog__table">
-
           <thead>
             <tr>
               <th>Préstamo</th>
@@ -2354,25 +2041,18 @@ function PeriodMovementTable({
 
           <tbody>
             {visibleRecords.map((loan) => {
-              const status =
-                view === "loans"
-                  ? getLoanStatus(
-                      loan,
-                      currentTime
-                    )
-                  : getLoanCompliance(loan);
+              const status = view === "loans"
+                ? getLoanStatus(loan, currentTime)
+                : getLoanCompliance(loan);
 
-              const label =
-                view === "loans"
-                  ? getLoanStatusLabel(status)
-                  : getComplianceLabel(status);
+              const label = view === "loans"
+                ? getLoanStatusLabel(status)
+                : getComplianceLabel(status);
 
               const color =
-                status === "overdue" ||
-                status === "late"
+                status === "overdue" || status === "late"
                   ? COLORS.danger
-                  : status === "returned" ||
-                    status === "on_time"
+                  : status === "returned" || status === "on_time"
                     ? COLORS.success
                     : status === "unknown"
                       ? COLORS.warning
@@ -2380,26 +2060,18 @@ function PeriodMovementTable({
 
               return (
                 <tr key={loan.id}>
-
                   <td>#{loan.id}</td>
 
                   <td>
-                    <strong>
-                      {getPlanCode(loan)}
-                    </strong>
+                    <strong>{getPlanCode(loan)}</strong>
 
                     <div>
-                      <small>
-                        {getPlanTitle(loan)}
-                      </small>
+                      <small>{getPlanTitle(loan)}</small>
                     </div>
                   </td>
 
                   <td>
-                    {getEngineerName(
-                      loan,
-                      engineerMap
-                    )}
+                    {getEngineerName(loan, engineerMap)}
                   </td>
 
                   <td>
@@ -2412,10 +2084,7 @@ function PeriodMovementTable({
                   </td>
 
                   <td>
-                    {formatDateTime(
-                      loan.due_at,
-                      "—"
-                    )}
+                    {formatDateTime(loan.due_at, "—")}
                   </td>
 
                   <td>
@@ -2433,7 +2102,6 @@ function PeriodMovementTable({
                       {label}
                     </span>
                   </td>
-
                 </tr>
               );
             })}
@@ -2449,60 +2117,16 @@ function PeriodMovementTable({
                 </td>
               </tr>
             )}
-
           </tbody>
-
         </table>
       </div>
 
-      {filteredRecords.length > 0 && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "12px",
-            marginTop: "20px",
-          }}
-        >
-          <small>
-            Página {currentPage} de {totalPages}
-          </small>
-
-          <div
-            style={{
-              display: "flex",
-              gap: "10px",
-            }}
-          >
-            <button
-              type="button"
-              className="pa-secondary-button"
-              disabled={currentPage <= 1}
-              onClick={() =>
-                setPage(currentPage - 1)
-              }
-            >
-              Anterior
-            </button>
-
-            <button
-              type="button"
-              className="pa-secondary-button"
-              disabled={
-                currentPage >= totalPages
-              }
-              onClick={() =>
-                setPage(currentPage + 1)
-              }
-            >
-              Siguiente
-            </button>
-          </div>
-        </div>
-      )}
-
+      <ReportPagination
+        page={currentPage}
+        totalPages={totalPages}
+        totalRecords={filteredRecords.length}
+        onChange={setPage}
+      />
     </section>
   );
 }
@@ -2520,39 +2144,23 @@ export default function Reports({
   authenticated = false,
   onRefresh,
 }) {
-  // ===================================================
-  // COMPONENT STATE
-  // ===================================================
+  // Component state.
 
-  const [filters, setFilters] =
-    useState(EMPTY_FILTERS);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [rankingSearch, setRankingSearch] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshRequired, setRefreshRequired] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [lastUpdated, setLastUpdated] = useState(null);
 
-  const [rankingSearch, setRankingSearch] =
-    useState("");
-
-  const [refreshing, setRefreshing] =
-    useState(false);
-
-  const [refreshRequired, setRefreshRequired] =
-    useState(false);
-
-  const [error, setError] =
-    useState("");
-
-  const [success, setSuccess] =
-    useState("");
-
-  const [lastUpdated, setLastUpdated] =
-    useState(null);
-
-  const [currentTime, setCurrentTime] =
-    useState(() => Date.now());
+  const [currentTime, setCurrentTime] = useState(
+    () => Date.now()
+  );
 
   const operationRef = useRef(false);
 
-  // ===================================================
-  // CURRENT TIME MANAGEMENT
-  // ===================================================
+  // Current time management.
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -2564,14 +2172,10 @@ export default function Reports({
     };
   }, []);
 
-  // ===================================================
-  // NORMALIZED DATA
-  // ===================================================
+  // Normalize public and private data.
 
   const planRecords = getRecords(plans);
-
-  const categoryRecords =
-    getRecords(categories);
+  const categoryRecords = getRecords(categories);
 
   const privateLoans = authenticated
     ? getRecords(loans)
@@ -2598,22 +2202,11 @@ export default function Reports({
   const today = getTodayKey(currentTime);
 
   const invalidDateRange =
-    !isValidDateRange(
-      filters.dateFrom,
-      filters.dateTo
-    ) ||
-    Boolean(
-      filters.dateFrom &&
-      filters.dateFrom > today
-    ) ||
-    Boolean(
-      filters.dateTo &&
-      filters.dateTo > today
-    );
+    !isValidDateRange(filters.dateFrom, filters.dateTo) ||
+    Boolean(filters.dateFrom && filters.dateFrom > today) ||
+    Boolean(filters.dateTo && filters.dateTo > today);
 
-  // ===================================================
-  // PUBLIC REPORT DATA
-  // ===================================================
+  // Public report data.
 
   const ranking = normalizeRanking(report);
 
@@ -2622,75 +2215,61 @@ export default function Reports({
     rankingSearch
   );
 
-  const totalRankingRequests =
-    ranking.reduce(
-      (sum, record) =>
-        sum + record.loanCount,
-      0
-    );
+  const totalRankingRequests = ranking.reduce(
+    (sum, record) => sum + record.loanCount,
+    0
+  );
 
-  const inventory =
-    calculateInventory(planRecords);
+  const inventory = calculateInventory(planRecords);
 
-  const categoryDistribution =
-    buildCategoryDistribution(
-      inventory.activePlans,
-      categoryRecords
-    );
+  const categoryDistribution = buildCategoryDistribution(
+    inventory.activePlans,
+    categoryRecords
+  );
 
-  // ===================================================
-  // PRIVATE REPORT DATA
-  // ===================================================
+  // Private report data.
 
-  const loanStatistics =
-    calculateLoanStatistics(
-      privateLoans,
-      currentTime
-    );
+  const loanStatistics = calculateLoanStatistics(
+    privateLoans,
+    currentTime
+  );
 
-  const activeEngineers =
-    privateEngineers.filter(
-      isActiveRecord
-    ).length;
+  const activeEngineers = privateEngineers.filter(
+    isActiveRecord
+  ).length;
 
-  const periodLoans =
-    authenticated && !invalidDateRange
-      ? privateLoans.filter((loan) =>
+  const periodLoans = authenticated && !invalidDateRange
+    ? privateLoans.filter((loan) =>
+        matchesDateRange(
+          loan.loaned_at,
+          filters.dateFrom,
+          filters.dateTo
+        )
+      )
+    : [];
+
+  const periodReturns = authenticated && !invalidDateRange
+    ? privateLoans.filter(
+        (loan) =>
+          isReturned(loan) &&
           matchesDateRange(
-            loan.loaned_at,
+            getReturnDate(loan),
             filters.dateFrom,
             filters.dateTo
           )
-        )
-      : [];
+      )
+    : [];
 
-  const periodReturns =
-    authenticated && !invalidDateRange
-      ? privateLoans.filter(
-          (loan) =>
-            isReturned(loan) &&
-            matchesDateRange(
-              getReturnDate(loan),
-              filters.dateFrom,
-              filters.dateTo
-            )
-        )
-      : [];
+  const compliance = calculateCompliance(periodReturns);
 
-  const compliance =
-    calculateCompliance(periodReturns);
+  // Chart data.
 
-  // ===================================================
-  // CHART DATA
-  // ===================================================
-
-  const rankingChart =
-    filteredRanking.map((record) => ({
-      id: record.id,
-      label:
-        `#${record.position} ${record.code} — ${record.title}`,
-      value: record.loanCount,
-    }));
+  const rankingChart = filteredRanking.map((record) => ({
+    id: record.id,
+    label:
+      `#${record.position} ${record.code} — ${record.title}`,
+    value: record.loanCount,
+  }));
 
   const inventoryChart = [
     {
@@ -2755,18 +2334,16 @@ export default function Reports({
     },
   ];
 
-  const monthlyData =
-    authenticated && !invalidDateRange
-      ? buildMonthlyData(
-          privateLoans,
-          currentTime,
-          filters.dateFrom,
-          filters.dateTo
-        )
-      : [];
+  const monthlyData = authenticated && !invalidDateRange
+    ? buildMonthlyData(
+        privateLoans,
+        currentTime,
+        filters.dateFrom,
+        filters.dateTo
+      )
+    : [];
 
-  const exportsDisabled =
-    refreshing || refreshRequired;
+  const exportsDisabled = refreshing || refreshRequired;
 
   // ===================================================
   // FILTER MANAGEMENT
@@ -2792,19 +2369,15 @@ export default function Reports({
     let dateFrom = currentDate;
 
     if (preset === "week") {
-      dateFrom = getDateKey(
-        addDays(currentDate, -6)
-      );
+      dateFrom = getDateKey(addDays(currentDate, -6));
     }
 
     if (preset === "month") {
-      dateFrom =
-        `${currentDate.slice(0, 7)}-01`;
+      dateFrom = `${currentDate.slice(0, 7)}-01`;
     }
 
     if (preset === "year") {
-      dateFrom =
-        `${currentDate.slice(0, 4)}-01-01`;
+      dateFrom = `${currentDate.slice(0, 4)}-01-01`;
     }
 
     setFilters({
@@ -2854,7 +2427,6 @@ export default function Reports({
       );
     } finally {
       operationRef.current = false;
-
       setRefreshing(false);
     }
   }
@@ -2881,12 +2453,7 @@ export default function Reports({
     setSuccess("");
 
     try {
-      downloadCsv(
-        filename,
-        headers,
-        rows
-      );
-
+      downloadCsv(filename, headers, rows);
       setSuccess(message);
     } catch {
       setError(
@@ -2939,9 +2506,7 @@ export default function Reports({
       ],
 
       inventory.activePlans.map((plan) => {
-        const total = getUnits(
-          plan.total_units
-        );
+        const total = getUnits(plan.total_units);
 
         const available = Math.min(
           total,
@@ -2955,11 +2520,9 @@ export default function Reports({
         return [
           plan.code,
           plan.title,
-
           plan.category?.name ||
             category?.name ||
             "Sin categoría",
-
           total,
           available,
           total - available,
@@ -2975,12 +2538,11 @@ export default function Reports({
   // ===================================================
 
   function exportLoans() {
-    if (
-      !authenticated ||
-      invalidDateRange
-    ) {
+    if (!authenticated || invalidDateRange) {
       return;
     }
+
+    const referenceTime = Date.now();
 
     executeExport(
       `plans-archive-loans-${getTodayKey()}.csv`,
@@ -2998,36 +2560,14 @@ export default function Reports({
 
       periodLoans.map((loan) => [
         loan.id,
-
         getPlanCode(loan),
-
         getPlanTitle(loan),
-
-        getEngineerName(
-          loan,
-          engineerMap
-        ),
-
-        formatDateTime(
-          loan.loaned_at,
-          "—"
-        ),
-
-        formatDateTime(
-          loan.due_at,
-          "—"
-        ),
-
-        formatDateTime(
-          getReturnDate(loan),
-          "—"
-        ),
-
+        getEngineerName(loan, engineerMap),
+        formatDateTime(loan.loaned_at, "—"),
+        formatDateTime(loan.due_at, "—"),
+        formatDateTime(getReturnDate(loan), "—"),
         getLoanStatusLabel(
-          getLoanStatus(
-            loan,
-            Date.now()
-          )
+          getLoanStatus(loan, referenceTime)
         ),
       ]),
 
@@ -3040,10 +2580,7 @@ export default function Reports({
   // ===================================================
 
   function exportReturns() {
-    if (
-      !authenticated ||
-      invalidDateRange
-    ) {
+    if (!authenticated || invalidDateRange) {
       return;
     }
 
@@ -3062,29 +2599,12 @@ export default function Reports({
 
       periodReturns.map((loan) => [
         loan.id,
-
         getPlanCode(loan),
-
         getPlanTitle(loan),
-
-        getEngineerName(
-          loan,
-          engineerMap
-        ),
-
-        formatDateTime(
-          loan.due_at,
-          "—"
-        ),
-
-        formatDateTime(
-          getReturnDate(loan),
-          "—"
-        ),
-
-        getComplianceLabel(
-          getLoanCompliance(loan)
-        ),
+        getEngineerName(loan, engineerMap),
+        formatDateTime(loan.due_at, "—"),
+        formatDateTime(getReturnDate(loan), "—"),
+        getComplianceLabel(getLoanCompliance(loan)),
       ]),
 
       "Se solicitó la descarga del reporte de devoluciones."
@@ -3100,7 +2620,6 @@ export default function Reports({
       className="pa-catalog"
       aria-busy={refreshing}
     >
-
       {/* Module heading */}
 
       <SectionHeader
@@ -3132,29 +2651,22 @@ export default function Reports({
         }}
       >
         {lastUpdated
-          ? `Última actualización manual: ${formatDateTime(
-              lastUpdated
-            )}`
+          ? `Última actualización manual: ${formatDateTime(lastUpdated)}`
           : "Información correspondiente a los registros cargados."}
+
         {" · Zona horaria de Colombia"}
       </small>
 
       {/* System messages */}
 
       {error && (
-        <p
-          className="pa-create-error"
-          role="alert"
-        >
+        <p className="pa-create-error" role="alert">
           {error}
         </p>
       )}
 
       {success && (
-        <div
-          className="pa-success-message"
-          role="status"
-        >
+        <div className="pa-success-message" role="status">
           ✓ {success}
         </div>
       )}
@@ -3171,9 +2683,8 @@ export default function Reports({
             marginBottom: "20px",
           }}
         >
-          Los reportes podrían estar
-          desactualizados. Actualiza la
-          información antes de exportar.
+          Los reportes podrían estar desactualizados.
+          Actualiza la información antes de exportar.
         </div>
       )}
 
@@ -3190,14 +2701,11 @@ export default function Reports({
         rankingRequests={totalRankingRequests}
       />
 
-      <InventoryAvailability
-        inventory={inventory}
-      />
+      <InventoryAvailability inventory={inventory} />
 
       {/* Public inventory charts */}
 
       <div style={CHART_GRID_STYLE}>
-
         <DonutChart
           title="Distribución por categorías"
           description="Cantidad de planos activos por categoría."
@@ -3211,7 +2719,6 @@ export default function Reports({
           records={inventoryChart}
           centerLabel="Unidades"
         />
-
       </div>
 
       {/* Historical ranking */}
@@ -3233,14 +2740,12 @@ export default function Reports({
       {/* Public exports */}
 
       <section className="pa-panel">
-
         <SectionHeader
           title="Exportar reportes públicos"
           description="Descarga información en formato CSV compatible con aplicaciones de hojas de cálculo."
         />
 
         <div className="pa-form-actions">
-
           <button
             type="button"
             className="pa-secondary-button"
@@ -3264,22 +2769,18 @@ export default function Reports({
           >
             Descargar inventario CSV
           </button>
-
         </div>
 
         <small>
-          El archivo del ranking respeta la
-          búsqueda aplicada. El inventario
-          incluye todos los planos activos.
+          El archivo del ranking respeta la búsqueda aplicada.
+          El inventario incluye todos los planos activos.
         </small>
-
       </section>
 
       {/* Private operational reports */}
 
       {authenticated && (
         <>
-
           <SectionHeader
             title="Gestión operativa"
             description="Estado actual de ingenieros, préstamos y devoluciones."
@@ -3290,9 +2791,7 @@ export default function Reports({
             activeEngineers={activeEngineers}
           />
 
-          <OperationalAlert
-            statistics={loanStatistics}
-          />
+          <OperationalAlert statistics={loanStatistics} />
 
           <DonutChart
             title="Estado general de préstamos"
@@ -3314,7 +2813,6 @@ export default function Reports({
 
           {!invalidDateRange && (
             <>
-
               <PeriodSummary
                 loanCount={periodLoans.length}
                 compliance={compliance}
@@ -3325,7 +2823,6 @@ export default function Reports({
               />
 
               <div style={CHART_GRID_STYLE}>
-
                 <DonutChart
                   title="Cumplimiento de devoluciones"
                   description="Clasificación de las entregas realizadas durante el periodo."
@@ -3336,30 +2833,27 @@ export default function Reports({
                 <ComplianceIndicator
                   compliance={compliance}
                 />
-
               </div>
 
               <PeriodMovementTable
+                key={`${filters.dateFrom}:${filters.dateTo}`}
                 loans={periodLoans}
                 returns={periodReturns}
                 engineerMap={engineerMap}
                 currentTime={currentTime}
               />
-
             </>
           )}
 
           {/* Private exports */}
 
           <section className="pa-panel">
-
             <SectionHeader
               title="Exportar reportes operativos"
               description="Descarga todos los movimientos correspondientes al periodo seleccionado."
             />
 
             <div className="pa-form-actions">
-
               <button
                 type="button"
                 className="pa-primary-button"
@@ -3375,7 +2869,7 @@ export default function Reports({
 
               <button
                 type="button"
-                className="pa-secondary-button"
+                className="pa-primary-button"
                 onClick={exportReturns}
                 disabled={
                   exportsDisabled ||
@@ -3385,18 +2879,14 @@ export default function Reports({
               >
                 Descargar devoluciones CSV
               </button>
-
             </div>
 
             <small>
-              Las exportaciones operativas
-              respetan el periodo seleccionado,
-              independientemente de la búsqueda
-              o paginación de la tabla.
+              Las exportaciones operativas respetan el
+              periodo seleccionado, independientemente
+              de la búsqueda o paginación de la tabla.
             </small>
-
           </section>
-
         </>
       )}
 
@@ -3406,8 +2896,7 @@ export default function Reports({
         <section
           className="pa-panel"
           style={{
-            borderLeft:
-              `4px solid ${COLORS.primary}`,
+            borderLeft: `4px solid ${COLORS.primary}`,
           }}
         >
           <h3>Reportes operativos restringidos</h3>
@@ -3417,10 +2906,8 @@ export default function Reports({
             para consultar los reportes privados de
             ingenieros, préstamos y devoluciones.
           </p>
-
         </section>
       )}
-
     </section>
   );
 }
