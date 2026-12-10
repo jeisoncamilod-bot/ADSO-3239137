@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\Engineer;
 use App\Models\Loan;
+use App\Models\LoanReturn;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -13,6 +15,8 @@ use Illuminate\Validation\Rule;
 class EngineerPortalController extends ApiController
 {
     private const MAX_ACTIVE_LOANS = 3;
+
+    private const UPCOMING_DEADLINE_HOURS = 48;
 
     /**
      * Return the authenticated engineer's profile.
@@ -46,7 +50,7 @@ class EngineerPortalController extends ApiController
 
         $now = Carbon::now('UTC');
 
-        $loans = $engineer->loans();
+        $loans = $this->personalLoanQuery($engineer);
 
         $totalLoans = (clone $loans)->count();
 
@@ -67,7 +71,9 @@ class EngineerPortalController extends ApiController
             ->whereDoesntHave('loanReturn')
             ->whereBetween('due_at', [
                 $now,
-                $now->copy()->addHours(48),
+                $now->copy()->addHours(
+                    self::UPCOMING_DEADLINE_HOURS
+                ),
             ])
             ->count();
 
@@ -92,19 +98,11 @@ class EngineerPortalController extends ApiController
             ->limit(self::MAX_ACTIVE_LOANS)
             ->get();
 
-        $recentReturns = (clone $loans)
-            ->whereHas('loanReturn')
-            ->with(['plan', 'loanReturn'])
-            ->orderByDesc(
-                \App\Models\LoanReturn::query()
-                    ->select('returned_at')
-                    ->whereColumn(
-                        'loan_returns.loan_id',
-                        'loans.id'
-                    )
-                    ->limit(1)
-            )
-            ->orderByDesc('id')
+        $recentReturns = $this->orderByReturnDate(
+            (clone $loans)
+                ->whereHas('loanReturn')
+                ->with(['plan', 'loanReturn'])
+        )
             ->limit(5)
             ->get();
 
@@ -138,7 +136,7 @@ class EngineerPortalController extends ApiController
     }
 
     /**
-     * Return loans belonging exclusively to the engineer.
+     * Return paginated loans owned by the engineer.
      */
     public function loans(Request $request): JsonResponse
     {
@@ -162,7 +160,7 @@ class EngineerPortalController extends ApiController
             ],
         ]);
 
-        $query = $engineer->loans()
+        $query = $this->personalLoanQuery($engineer)
             ->with([
                 'plan',
                 'loanReturn',
@@ -219,7 +217,7 @@ class EngineerPortalController extends ApiController
             abort(404, 'Préstamo no encontrado.');
         }
 
-        $record = $engineer->loans()
+        $record = $this->personalLoanQuery($engineer)
             ->with([
                 'plan',
                 'loanReturn',
@@ -238,14 +236,38 @@ class EngineerPortalController extends ApiController
     {
         $engineer = $this->resolveEngineer($request);
 
-        $query = $engineer->loans()
+        $query = $this->personalLoanQuery($engineer)
             ->whereHas('loanReturn')
             ->with([
                 'plan',
                 'loanReturn',
-            ])
+            ]);
+
+        return $this->collection(
+            $this->orderByReturnDate($query),
+            $request
+        );
+    }
+
+    /**
+     * Build a loan query restricted to the authenticated engineer.
+     */
+    private function personalLoanQuery(
+        Engineer $engineer
+    ): Builder {
+        return Loan::query()
+            ->where('engineer_id', $engineer->id);
+    }
+
+    /**
+     * Order completed loans by their return date.
+     */
+    private function orderByReturnDate(
+        Builder $query
+    ): Builder {
+        return $query
             ->orderByDesc(
-                \App\Models\LoanReturn::query()
+                LoanReturn::query()
                     ->select('returned_at')
                     ->whereColumn(
                         'loan_returns.loan_id',
@@ -254,11 +276,6 @@ class EngineerPortalController extends ApiController
                     ->limit(1)
             )
             ->orderByDesc('id');
-
-        return $this->collection(
-            $query,
-            $request
-        );
     }
 
     /**
