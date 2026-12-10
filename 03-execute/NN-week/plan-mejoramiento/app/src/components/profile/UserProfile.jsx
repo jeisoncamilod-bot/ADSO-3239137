@@ -29,13 +29,25 @@ const ROLE_CONFIG = {
     border: "#99f6e4",
     variant: "operator",
   },
+
+  engineer: {
+    name: "Ingeniero",
+    title: "Ingeniero del sistema",
+    description:
+      "Responsable de consultar los planos disponibles, controlar sus préstamos personales y cumplir los plazos de devolución establecidos.",
+    color: "#7c3aed",
+    secondaryColor: "#5b21b6",
+    background: "#f5f3ff",
+    border: "#ddd6fe",
+    variant: "info",
+  },
 };
 
 const UNKNOWN_ROLE = {
   name: "Rol no reconocido",
   title: "Usuario autenticado",
   description:
-    "La cuenta no tiene un rol operativo reconocido por la aplicación.",
+    "La cuenta no tiene un rol reconocido por la aplicación.",
   color: "#475569",
   secondaryColor: "#334155",
   background: "#f8fafc",
@@ -43,20 +55,32 @@ const UNKNOWN_ROLE = {
   variant: "neutral",
 };
 
+const STAFF_ROLES = ["admin", "operator"];
+
+const AUTHENTICATED_ROLES = [
+  "admin",
+  "operator",
+  "engineer",
+];
+
+// =====================================================
+// ROLE PERMISSIONS
+// =====================================================
+
 const PERMISSIONS = [
   {
     id: "dashboard",
     title: "Panel principal",
     description:
-      "Consultar el resumen general del sistema.",
-    roles: ["admin", "operator"],
+      "Consultar los indicadores correspondientes al rol asignado.",
+    roles: AUTHENTICATED_ROLES,
   },
   {
     id: "catalog",
     title: "Consultar catálogo",
     description:
       "Buscar planos y consultar su disponibilidad.",
-    roles: ["admin", "operator"],
+    roles: AUTHENTICATED_ROLES,
   },
   {
     id: "manage-plans",
@@ -70,89 +94,175 @@ const PERMISSIONS = [
     title: "Consultar categorías",
     description:
       "Consultar las clasificaciones documentales.",
-    roles: ["admin", "operator"],
+    roles: AUTHENTICATED_ROLES,
   },
   {
     id: "engineers",
     title: "Gestionar ingenieros",
     description:
       "Registrar, actualizar y gestionar ingenieros.",
-    roles: ["admin", "operator"],
+    roles: STAFF_ROLES,
   },
   {
     id: "loans",
     title: "Registrar préstamos",
     description:
       "Gestionar la entrega de planos disponibles.",
-    roles: ["admin", "operator"],
+    roles: STAFF_ROLES,
   },
   {
     id: "returns",
     title: "Registrar devoluciones",
     description:
       "Registrar entregas y consultar vencimientos.",
-    roles: ["admin", "operator"],
+    roles: STAFF_ROLES,
+  },
+  {
+    id: "personal-loans",
+    title: "Consultar préstamos personales",
+    description:
+      "Consultar exclusivamente los préstamos asociados a la cuenta del ingeniero.",
+    roles: ["engineer"],
+  },
+  {
+    id: "personal-returns",
+    title: "Consultar devoluciones personales",
+    description:
+      "Consultar el historial propio de devoluciones y cumplimiento.",
+    roles: ["engineer"],
   },
   {
     id: "reports",
-    title: "Consultar reportes",
+    title: "Consultar reportes públicos",
     description:
-      "Consultar estadísticas públicas y operativas.",
-    roles: ["admin", "operator"],
+      "Consultar estadísticas públicas del inventario documental.",
+    roles: AUTHENTICATED_ROLES,
+  },
+  {
+    id: "operational-reports",
+    title: "Consultar reportes operativos",
+    description:
+      "Consultar estadísticas administrativas y operativas del sistema.",
+    roles: STAFF_ROLES,
+  },
+  {
+    id: "profile",
+    title: "Consultar perfil personal",
+    description:
+      "Consultar los datos de la cuenta autenticada.",
+    roles: AUTHENTICATED_ROLES,
   },
 ];
+
+// =====================================================
+// QUICK ACCESS CONFIGURATION
+// =====================================================
 
 const QUICK_ACTIONS = [
   {
     id: "dashboard",
+    permissionId: "dashboard",
     title: "Panel principal",
     description: "Consultar indicadores generales.",
     icon: "▦",
     color: "#2563eb",
+    roles: STAFF_ROLES,
+  },
+  {
+    id: "dashboard",
+    permissionId: "dashboard",
+    title: "Mi panel",
+    description: "Consultar mis indicadores personales.",
+    icon: "▦",
+    color: "#7c3aed",
+    roles: ["engineer"],
   },
   {
     id: "catalog",
+    permissionId: "catalog",
     title: "Catálogo de planos",
     description: "Consultar el inventario documental.",
     icon: "▤",
     color: "#0369a1",
+    roles: AUTHENTICATED_ROLES,
   },
   {
     id: "categories",
+    permissionId: "categories",
     title: "Categorías",
     description: "Consultar clasificaciones.",
     icon: "▣",
     color: "#64748b",
+    roles: AUTHENTICATED_ROLES,
   },
   {
     id: "engineers",
+    permissionId: "engineers",
     title: "Ingenieros",
     description: "Gestionar ingenieros registrados.",
     icon: "♙",
     color: "#0f766e",
+    roles: STAFF_ROLES,
   },
   {
     id: "loans",
+    permissionId: "loans",
     title: "Préstamos",
     description: "Gestionar entregas de planos.",
     icon: "⇄",
     color: "#b45309",
+    roles: STAFF_ROLES,
   },
   {
     id: "returns",
+    permissionId: "returns",
     title: "Devoluciones",
     description: "Registrar devoluciones de planos.",
     icon: "↶",
     color: "#15803d",
+    roles: STAFF_ROLES,
+  },
+  {
+    id: "loans",
+    permissionId: "personal-loans",
+    title: "Mis préstamos",
+    description: "Consultar mis préstamos y vencimientos.",
+    icon: "⇄",
+    color: "#b45309",
+    roles: ["engineer"],
+  },
+  {
+    id: "returns",
+    permissionId: "personal-returns",
+    title: "Mis devoluciones",
+    description: "Consultar mi historial de devoluciones.",
+    icon: "↶",
+    color: "#15803d",
+    roles: ["engineer"],
   },
   {
     id: "reports",
+    permissionId: "operational-reports",
     title: "Reportes",
     description: "Consultar estadísticas operativas.",
     icon: "▥",
     color: "#7c3aed",
+    roles: STAFF_ROLES,
+  },
+  {
+    id: "reports",
+    permissionId: "reports",
+    title: "Reportes públicos",
+    description: "Consultar estadísticas del catálogo.",
+    icon: "▥",
+    color: "#7c3aed",
+    roles: ["engineer"],
   },
 ];
+
+// =====================================================
+// SHARED STYLES
+// =====================================================
 
 const STYLES = {
   profile: {
@@ -207,6 +317,7 @@ const STYLES = {
     color: "#172b4d",
     fontWeight: 600,
     overflowWrap: "anywhere",
+    margin: 0,
   },
 
   permissionRow: {
@@ -223,6 +334,16 @@ const STYLES = {
       "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
     gap: "16px",
   },
+
+  notice: {
+    marginTop: "20px",
+    padding: "14px",
+    borderRadius: "8px",
+    backgroundColor: "#f8fafc",
+    color: "#64748b",
+    fontSize: "13px",
+    lineHeight: 1.6,
+  },
 };
 
 // =====================================================
@@ -230,72 +351,82 @@ const STYLES = {
 // =====================================================
 
 function getRoleConfiguration(role) {
-  if (
-    Object.prototype.hasOwnProperty.call(
-      ROLE_CONFIG,
-      role
-    )
-  ) {
-    return ROLE_CONFIG[role];
-  }
-
-  return UNKNOWN_ROLE;
+  return Object.hasOwn(ROLE_CONFIG, role)
+    ? ROLE_CONFIG[role]
+    : UNKNOWN_ROLE;
 }
 
 function getUserName(user) {
   const name = String(
-    user?.name || user?.full_name || ""
+    user?.role === "engineer"
+      ? user.engineer?.full_name ||
+          user.name ||
+          user.full_name ||
+          ""
+      : user?.name || user?.full_name || ""
   ).trim();
 
   return name || "Usuario";
 }
 
 function getUserEmail(user) {
-  const email = String(
-    user?.email || ""
-  ).trim();
+  const email = String(user?.email || "").trim();
 
   return email || "Correo no registrado";
 }
 
 function getUserInitials(user) {
-  const name = getUserName(user);
-
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word.charAt(0))
-    .join("")
-    .toUpperCase() || "U";
+  return (
+    getUserName(user)
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word.charAt(0))
+      .join("")
+      .toUpperCase() || "U"
+  );
 }
 
 function getUserPermissions(role) {
   return PERMISSIONS.map((permission) => ({
     ...permission,
-
     allowed: permission.roles.includes(role),
   }));
 }
 
 function getAuthorizedActions(role) {
-  return QUICK_ACTIONS.filter((action) =>
-    PERMISSIONS.some(
-      (permission) =>
-        permission.id === action.id &&
-        permission.roles.includes(role)
-    )
+  return QUICK_ACTIONS.filter(
+    (action) =>
+      action.roles.includes(role) &&
+      PERMISSIONS.some(
+        (permission) =>
+          permission.id === action.permissionId &&
+          permission.roles.includes(role)
+      )
   );
 }
 
+function getEngineerStatus(engineer) {
+  if (!engineer) {
+    return "No disponible";
+  }
+
+  if (engineer.is_active === true) {
+    return "Activo";
+  }
+
+  if (engineer.is_active === false) {
+    return "Inactivo";
+  }
+
+  return "No disponible";
+}
+
 // =====================================================
-// REUSABLE SECTION HEADER
+// SECTION HEADER
 // =====================================================
 
-function SectionHeader({
-  title,
-  description,
-}) {
+function SectionHeader({ title, description }) {
   return (
     <div>
       <h2 style={STYLES.sectionTitle}>
@@ -316,6 +447,9 @@ function SectionHeader({
 // =====================================================
 
 function ProfileAvatar({ user }) {
+  const roleConfiguration =
+    getRoleConfiguration(user?.role);
+
   return (
     <div
       aria-hidden="true"
@@ -324,9 +458,7 @@ function ProfileAvatar({ user }) {
         height: "96px",
         borderRadius: "50%",
         backgroundColor: "#ffffff",
-        color: getRoleConfiguration(
-          user?.role
-        ).color,
+        color: roleConfiguration.color,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -363,11 +495,7 @@ function ProfileHeader({
         borderRadius: "16px",
         color: "#ffffff",
         background:
-          `linear-gradient(135deg, ${
-            roleConfiguration.color
-          }, ${
-            roleConfiguration.secondaryColor
-          })`,
+          `linear-gradient(135deg, ${roleConfiguration.color}, ${roleConfiguration.secondaryColor})`,
       }}
     >
       <ProfileAvatar user={user} />
@@ -410,6 +538,19 @@ function ProfileHeader({
         >
           {getUserEmail(user)}
         </p>
+
+        {user.role === "engineer" &&
+          user.engineer?.employee_code && (
+            <p
+              style={{
+                margin: "0 0 16px",
+                color: "#ffffff",
+                fontSize: "14px",
+              }}
+            >
+              Código: {user.engineer.employee_code}
+            </p>
+          )}
 
         <div
           style={{
@@ -478,7 +619,7 @@ function ProfileStatistics({
       <StatCard
         title="Módulos disponibles"
         value={actions.length}
-        description="Accesos operativos autorizados"
+        description="Accesos directos autorizados"
         icon="▦"
         variant="info"
       />
@@ -507,30 +648,26 @@ function ProfileStatistics({
 }
 
 // =====================================================
-// ACCOUNT INFORMATION
+// INFORMATION ROW
 // =====================================================
 
-function InformationRow({
-  label,
-  value,
-}) {
+function InformationRow({ label, value }) {
   return (
     <div style={STYLES.informationRow}>
       <dt style={STYLES.informationLabel}>
         {label}
       </dt>
 
-      <dd
-        style={{
-          ...STYLES.informationValue,
-          margin: 0,
-        }}
-      >
+      <dd style={STYLES.informationValue}>
         {value}
       </dd>
     </div>
   );
 }
+
+// =====================================================
+// ACCOUNT INFORMATION
+// =====================================================
 
 function AccountInformation({
   user,
@@ -574,22 +711,183 @@ function AccountInformation({
         />
       </dl>
 
-      <p
-        style={{
-          marginTop: "20px",
-          padding: "14px",
-          borderRadius: "8px",
-          backgroundColor: "#f8fafc",
-          color: "#64748b",
-          fontSize: "13px",
-          lineHeight: 1.6,
-        }}
-      >
+      <p style={STYLES.notice}>
         Los datos de esta cuenta se presentan
         en modo de consulta. Las modificaciones
-        deben gestionarse mediante los
-        mecanismos autorizados del sistema.
+        deben gestionarse mediante los mecanismos
+        autorizados del sistema.
       </p>
+    </section>
+  );
+}
+
+// =====================================================
+// ENGINEER INFORMATION
+// =====================================================
+
+function EngineerInformation({ user }) {
+  const engineer = user.engineer;
+
+  const engineerId =
+    engineer?.id ?? user.engineer_id;
+
+  return (
+    <section style={STYLES.section}>
+      <SectionHeader
+        title="Información del ingeniero"
+        description="Datos del registro profesional asociado a tu cuenta."
+      />
+
+      <dl style={{ margin: 0 }}>
+        <InformationRow
+          label="Identificador del ingeniero"
+          value={
+            engineerId != null
+              ? `#${engineerId}`
+              : "No disponible"
+          }
+        />
+
+        <InformationRow
+          label="Código del ingeniero"
+          value={
+            engineer?.employee_code ||
+            "No disponible"
+          }
+        />
+
+        <InformationRow
+          label="Nombre registrado"
+          value={
+            engineer?.full_name ||
+            "No disponible"
+          }
+        />
+
+        <InformationRow
+          label="Correo de contacto"
+          value={
+            engineer?.email ||
+            "No registrado"
+          }
+        />
+
+        <InformationRow
+          label="Estado del registro"
+          value={
+            <span
+              style={{
+                color:
+                  engineer?.is_active === true
+                    ? "#15803d"
+                    : engineer?.is_active === false
+                      ? "#b91c1c"
+                      : "#64748b",
+              }}
+            >
+              {getEngineerStatus(engineer)}
+            </span>
+          }
+        />
+
+        <InformationRow
+          label="Modalidad de acceso"
+          value="Consulta personal"
+        />
+      </dl>
+
+      {!engineer && (
+        <p role="status" style={STYLES.notice}>
+          La información detallada del ingeniero
+          no está disponible en la sesión actual.
+          Intenta iniciar sesión nuevamente.
+        </p>
+      )}
+
+      <p style={STYLES.notice}>
+        Tu cuenta permite consultar únicamente
+        los préstamos y devoluciones asociados
+        a tu registro de ingeniero.
+      </p>
+    </section>
+  );
+}
+
+// =====================================================
+// ENGINEER RESPONSIBILITIES
+// =====================================================
+
+function EngineerResponsibilities() {
+  return (
+    <section style={STYLES.section}>
+      <SectionHeader
+        title="Condiciones de préstamo"
+        description="Responsabilidades relacionadas con el uso de los planos."
+      />
+
+      <div
+        style={{
+          display: "grid",
+          gap: "16px",
+        }}
+      >
+        <div
+          style={{
+            padding: "18px",
+            borderRadius: "10px",
+            backgroundColor: "#f5f3ff",
+            border: "1px solid #ddd6fe",
+          }}
+        >
+          <strong style={{ color: "#7c3aed" }}>
+            Límite de préstamos
+          </strong>
+
+          <p style={{ color: "#475569" }}>
+            Puedes tener un máximo de tres
+            préstamos activos simultáneamente.
+          </p>
+        </div>
+
+        <div
+          style={{
+            padding: "18px",
+            borderRadius: "10px",
+            backgroundColor: "#fffbeb",
+            border: "1px solid #fde68a",
+          }}
+        >
+          <strong style={{ color: "#92400e" }}>
+            Cumplimiento de plazos
+          </strong>
+
+          <p style={{ color: "#475569" }}>
+            Debes devolver los planos dentro
+            de la fecha límite establecida.
+            Los préstamos vencidos impiden
+            realizar nuevas solicitudes de préstamo.
+          </p>
+        </div>
+
+        <div
+          style={{
+            padding: "18px",
+            borderRadius: "10px",
+            backgroundColor: "#eff6ff",
+            border: "1px solid #bfdbfe",
+          }}
+        >
+          <strong style={{ color: "#1d4ed8" }}>
+            Gestión autorizada
+          </strong>
+
+          <p style={{ color: "#475569" }}>
+            El registro de préstamos y devoluciones
+            debe ser realizado por el personal
+            autorizado del sistema.
+          </p>
+        </div>
+      </div>
     </section>
   );
 }
@@ -665,19 +963,15 @@ function RoleInformation({
           lineHeight: 1.7,
         }}
       >
-        <strong
-          style={{
-            color: "#172b4d",
-          }}
-        >
+        <strong style={{ color: "#172b4d" }}>
           Control de acceso
         </strong>
 
         <p>
           Las operaciones disponibles dependen
-          del rol asignado a la cuenta. El
-          servidor valida la autorización de
-          las solicitudes protegidas.
+          del rol asignado a la cuenta.
+          El servidor valida la autorización
+          de las solicitudes protegidas.
         </p>
       </div>
     </section>
@@ -688,9 +982,7 @@ function RoleInformation({
 // PERMISSION INDICATOR
 // =====================================================
 
-function PermissionIndicator({
-  allowed,
-}) {
+function PermissionIndicator({ allowed }) {
   return (
     <span
       aria-hidden="true"
@@ -721,9 +1013,7 @@ function PermissionIndicator({
 // USER PERMISSIONS
 // =====================================================
 
-function PermissionList({
-  permissions,
-}) {
+function PermissionList({ permissions }) {
   return (
     <section style={STYLES.section}>
       <SectionHeader
@@ -800,8 +1090,9 @@ function PermissionList({
         }}
       >
         Los permisos mostrados corresponden
-        a la configuración de roles de la
-        aplicación.
+        a la configuración de roles de la aplicación.
+        La autorización efectiva se valida
+        en el servidor.
       </small>
     </section>
   );
@@ -821,7 +1112,14 @@ function QuickAccessAction({
       type="button"
       className="pa-secondary-button"
       disabled={disabled}
-      onClick={() => onNavigate(action.id)}
+      onClick={() => {
+        if (
+          !disabled &&
+          typeof onNavigate === "function"
+        ) {
+          onNavigate(action.id);
+        }
+      }}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -832,8 +1130,7 @@ function QuickAccessAction({
         minHeight: "160px",
         backgroundColor: "#ffffff",
         border: "1px solid #e2e8f0",
-        borderTop:
-          `3px solid ${action.color}`,
+        borderTop: `3px solid ${action.color}`,
         borderRadius: "12px",
         whiteSpace: "normal",
       }}
@@ -847,8 +1144,7 @@ function QuickAccessAction({
           width: "42px",
           height: "42px",
           borderRadius: "10px",
-          backgroundColor:
-            `${action.color}12`,
+          backgroundColor: `${action.color}12`,
           color: action.color,
           fontSize: "24px",
         }}
@@ -911,14 +1207,13 @@ function QuickAccess({
 
       {actions.length === 0 ? (
         <p role="status">
-          No hay módulos operativos asignados
-          a este perfil.
+          No hay módulos asignados a este perfil.
         </p>
       ) : (
         <div style={STYLES.actionGrid}>
           {actions.map((action) => (
             <QuickAccessAction
-              key={action.id}
+              key={action.permissionId}
               action={action}
               onNavigate={onNavigate}
               disabled={
@@ -973,11 +1268,7 @@ function SecurityInformation({
         </span>
 
         <div>
-          <strong
-            style={{
-              color: "#15803d",
-            }}
-          >
+          <strong style={{ color: "#15803d" }}>
             Sesión autenticada
           </strong>
 
@@ -1012,26 +1303,18 @@ function SecurityInformation({
           lineHeight: 1.9,
         }}
       >
-        <li>
-          No compartas tus credenciales.
-        </li>
+        <li>No compartas tus credenciales.</li>
+
+        <li>Utiliza una contraseña segura.</li>
+
+        <li>Cierra sesión al finalizar tu trabajo.</li>
 
         <li>
-          Utiliza una contraseña segura.
-        </li>
-
-        <li>
-          Cierra sesión al finalizar tu trabajo.
-        </li>
-
-        <li>
-          No compartas información operativa
+          No compartas información del sistema
           con personas no autorizadas.
         </li>
 
-        <li>
-          Reporta cualquier acceso sospechoso.
-        </li>
+        <li>Reporta cualquier acceso sospechoso.</li>
       </ul>
 
       <div
@@ -1057,17 +1340,16 @@ function SecurityInformation({
             lineHeight: 1.6,
           }}
         >
-          Cierra tu sesión cuando termines de
-          utilizar Plans Archive, especialmente
-          en equipos compartidos.
+          Cierra tu sesión cuando termines
+          de utilizar Plans Archive,
+          especialmente en equipos compartidos.
         </p>
 
         <button
           type="button"
           className="pa-secondary-button"
           disabled={
-            loggingOut ||
-            !logoutAvailable
+            loggingOut || !logoutAvailable
           }
           onClick={() => {
             if (
@@ -1126,28 +1408,27 @@ export default function UserProfile({
   onLogout,
   loggingOut = false,
 }) {
-  // Validate authenticated user.
-
-  if (!user || typeof user !== "object") {
+  if (
+    !user ||
+    typeof user !== "object" ||
+    Array.isArray(user) ||
+    user.id == null
+  ) {
     return <UnauthenticatedProfile />;
   }
 
-  // Resolve role configuration.
-
   const role = user.role;
+
+  const isEngineer = role === "engineer";
 
   const roleConfiguration =
     getRoleConfiguration(role);
-
-  // Resolve role-based permissions.
 
   const permissions =
     getUserPermissions(role);
 
   const authorizedActions =
     getAuthorizedActions(role);
-
-  // Render profile interface.
 
   return (
     <section
@@ -1184,6 +1465,16 @@ export default function UserProfile({
         />
       </div>
 
+      {/* Engineer-specific information */}
+
+      {isEngineer && (
+        <div style={STYLES.grid}>
+          <EngineerInformation user={user} />
+
+          <EngineerResponsibilities />
+        </div>
+      )}
+
       {/* Authorized navigation */}
 
       <QuickAccess
@@ -1218,11 +1509,7 @@ export default function UserProfile({
       >
         <strong>Plans Archive</strong>
 
-        <p
-          style={{
-            margin: "6px 0 0",
-          }}
-        >
+        <p style={{ margin: "6px 0 0" }}>
           Sistema de gestión y control documental
         </p>
       </footer>
