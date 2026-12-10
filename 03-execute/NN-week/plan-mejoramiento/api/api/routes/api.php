@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\EngineerController;
+use App\Http\Controllers\Api\EngineerPortalController;
 use App\Http\Controllers\Api\LoanController;
 use App\Http\Controllers\Api\PlanController;
 use App\Http\Controllers\Api\ReportController;
@@ -149,6 +150,55 @@ Route::prefix('v1')->group(function (): void {
                     LoanController::class,
                     'returnLoan',
                 ]);
+            });
+
+        /*
+        |--------------------------------------------------------------------------
+        | Engineer Portal
+        |--------------------------------------------------------------------------
+        */
+
+        Route::prefix('engineer')
+            ->middleware('role:engineer')
+            ->name('engineer.')
+            ->group(function (): void {
+
+                // Personal profile.
+
+                Route::get('profile', [
+                    EngineerPortalController::class,
+                    'profile',
+                ])->name('profile');
+
+                // Personal dashboard.
+
+                Route::get('dashboard', [
+                    EngineerPortalController::class,
+                    'dashboard',
+                ])->name('dashboard');
+
+                // Personal loan history.
+
+                Route::get('loans', [
+                    EngineerPortalController::class,
+                    'loans',
+                ])->name('loans.index');
+
+                // Individual loan details.
+
+                Route::get('loans/{loan}', [
+                    EngineerPortalController::class,
+                    'showLoan',
+                ])
+                    ->whereNumber('loan')
+                    ->name('loans.show');
+
+                // Personal return history.
+
+                Route::get('returns', [
+                    EngineerPortalController::class,
+                    'returns',
+                ])->name('returns.index');
             });
     });
 });
