@@ -6,12 +6,19 @@
 const AUTHORIZED_ROLES = Object.freeze([
   "admin",
   "operator",
+  "engineer",
+]);
+
+const STAFF_ROLES = Object.freeze([
+  "admin",
+  "operator",
 ]);
 
 const NAVIGATION_VARIANTS = Object.freeze({
   default: "#60a5fa",
   admin: "#60a5fa",
   operator: "#5eead4",
+  engineer: "#c4b5fd",
   success: "#86efac",
   warning: "#fcd34d",
   danger: "#fca5a5",
@@ -62,12 +69,48 @@ const KNOWN_MODULES = new Set(
   )
 );
 
-const PROTECTED_MODULES = new Set([
-  "engineers",
-  "loans",
-  "returns",
-  "profile",
+// =====================================================
+// MODULE ACCESS CONFIGURATION
+// =====================================================
+
+const PUBLIC_MODULES = new Set([
+  "dashboard",
+  "catalog",
+  "categories",
+  "reports",
 ]);
+
+const MODULE_PERMISSIONS = Object.freeze({
+  engineers: STAFF_ROLES,
+
+  loans: AUTHORIZED_ROLES,
+
+  returns: AUTHORIZED_ROLES,
+
+  profile: AUTHORIZED_ROLES,
+});
+
+// =====================================================
+// ENGINEER NAVIGATION LABELS
+// =====================================================
+
+const ENGINEER_LABELS = Object.freeze({
+  dashboard: "Mi panel",
+  catalog: "Catálogo de planos",
+  categories: "Categorías",
+  loans: "Mis préstamos",
+  returns: "Mis devoluciones",
+  reports: "Reportes públicos",
+  profile: "Mi perfil",
+});
+
+const ENGINEER_GROUP_LABELS = Object.freeze({
+  general: "General",
+  inventory: "Consulta documental",
+  operations: "Mis operaciones",
+  analytics: "Información pública",
+  account: "Mi cuenta",
+});
 
 // =====================================================
 // DEFAULT MODULE ICONS
@@ -178,6 +221,14 @@ function isAuthorizedRole(role) {
   return AUTHORIZED_ROLES.includes(role);
 }
 
+function isStaffRole(role) {
+  return STAFF_ROLES.includes(role);
+}
+
+function isEngineerRole(role) {
+  return role === "engineer";
+}
+
 // =====================================================
 // NAVIGATION COLOR RESOLUTION
 // =====================================================
@@ -185,7 +236,7 @@ function isAuthorizedRole(role) {
 function getNavigationColor(variant) {
   if (
     typeof variant === "string" &&
-    Object.prototype.hasOwnProperty.call(
+    Object.hasOwn(
       NAVIGATION_VARIANTS,
       variant
     )
@@ -205,6 +256,10 @@ function getActiveBackground(role) {
     return "rgba(20, 184, 166, 0.18)";
   }
 
+  if (role === "engineer") {
+    return "rgba(139, 92, 246, 0.18)";
+  }
+
   return "rgba(59, 130, 246, 0.18)";
 }
 
@@ -213,15 +268,87 @@ function getActiveBackground(role) {
 // =====================================================
 
 function canAccessModule(item, role) {
-  const requiresAuthentication =
-    Boolean(item.private) ||
-    PROTECTED_MODULES.has(item.id);
-
-  if (!requiresAuthentication) {
-    return true;
+  if (!item || typeof item.id !== "string") {
+    return false;
   }
 
-  return isAuthorizedRole(role);
+  // Respect explicit role restrictions.
+
+  if (
+    Array.isArray(item.roles) &&
+    !item.roles.includes(role)
+  ) {
+    return false;
+  }
+
+  // Validate protected modules.
+
+  if (
+    Object.hasOwn(
+      MODULE_PERMISSIONS,
+      item.id
+    )
+  ) {
+    return MODULE_PERMISSIONS[
+      item.id
+    ].includes(role);
+  }
+
+  // Allow public modules.
+
+  if (PUBLIC_MODULES.has(item.id)) {
+    return (
+      !item.private ||
+      isAuthorizedRole(role)
+    );
+  }
+
+  // Prevent unknown modules from granting
+  // implicit access to guests or engineers.
+
+  if (!isStaffRole(role)) {
+    return false;
+  }
+
+  // Preserve compatibility with future staff modules.
+
+  return true;
+}
+
+// =====================================================
+// MODULE LABEL RESOLUTION
+// =====================================================
+
+function getModuleLabel(item, role) {
+  if (
+    isEngineerRole(role) &&
+    Object.hasOwn(
+      ENGINEER_LABELS,
+      item.id
+    )
+  ) {
+    return ENGINEER_LABELS[item.id];
+  }
+
+  return item.name;
+}
+
+// =====================================================
+// GROUP LABEL RESOLUTION
+// =====================================================
+
+function getGroupLabel(group, role) {
+  if (
+    isEngineerRole(role) &&
+    Object.hasOwn(
+      ENGINEER_GROUP_LABELS,
+      group.id
+    )
+  ) {
+    return ENGINEER_GROUP_LABELS[group.id];
+  }
+
+  return group.title;
 }
 
 // =====================================================
@@ -233,13 +360,24 @@ function getModuleVariant(item, role) {
     item.id === "dashboard" ||
     item.id === "profile";
 
-  if (usesRoleVariant) {
-    if (role === "admin") {
-      return "admin";
+  if (
+    usesRoleVariant &&
+    isAuthorizedRole(role)
+  ) {
+    return role;
+  }
+
+  if (isEngineerRole(role)) {
+    if (item.id === "loans") {
+      return "warning";
     }
 
-    if (role === "operator") {
-      return "operator";
+    if (item.id === "returns") {
+      return "success";
+    }
+
+    if (item.id === "reports") {
+      return "engineer";
     }
   }
 
@@ -310,6 +448,11 @@ function normalizeModules(items, role) {
     normalizedModules.push({
       ...normalizedItem,
 
+      name: getModuleLabel(
+        normalizedItem,
+        role
+      ),
+
       variant: getModuleVariant(
         normalizedItem,
         role
@@ -324,7 +467,10 @@ function normalizeModules(items, role) {
 // NAVIGATION GROUP GENERATION
 // =====================================================
 
-function createNavigationGroups(modules) {
+function createNavigationGroups(
+  modules,
+  role
+) {
   const moduleMap = new Map(
     modules.map((item) => [
       item.id,
@@ -336,7 +482,10 @@ function createNavigationGroups(modules) {
     (group) => ({
       id: group.id,
 
-      title: group.title,
+      title: getGroupLabel(
+        group,
+        role
+      ),
 
       items: group.modules
         .map((moduleId) =>
@@ -353,7 +502,10 @@ function createNavigationGroups(modules) {
       !KNOWN_MODULES.has(item.id)
   );
 
-  if (additionalModules.length > 0) {
+  if (
+    isStaffRole(role) &&
+    additionalModules.length > 0
+  ) {
     groups.push({
       id: "settings",
       title: "Configuración",
@@ -407,13 +559,12 @@ function ModuleIcon({
   item,
   color,
 }) {
-  const defaultIcon =
-    Object.prototype.hasOwnProperty.call(
-      MODULE_ICONS,
-      item.id
-    )
-      ? MODULE_ICONS[item.id]
-      : "▦";
+  const defaultIcon = Object.hasOwn(
+    MODULE_ICONS,
+    item.id
+  )
+    ? MODULE_ICONS[item.id]
+    : "▦";
 
   return (
     <span
@@ -436,9 +587,7 @@ function ModuleIcon({
 // ACTIVE MODULE INDICATOR
 // =====================================================
 
-function ActiveIndicator({
-  color,
-}) {
+function ActiveIndicator({ color }) {
   return (
     <span
       aria-hidden="true"
@@ -470,7 +619,8 @@ function NavigationItem({
 
   const isDisabled =
     disabled ||
-    typeof onChange !== "function";
+    typeof onChange !== "function" ||
+    !canAccessModule(item, role);
 
   function handleClick() {
     if (
@@ -644,7 +794,8 @@ export default function NavigationMenu({
 
   const navigationGroups =
     createNavigationGroups(
-      visibleModules
+      visibleModules,
+      role
     );
 
   // Validate the navigation callback.
